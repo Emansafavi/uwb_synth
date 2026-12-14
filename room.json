@@ -1,11 +1,27 @@
 {
-  "width_m": 10.0,
+  "tag_ids": [
+    0,
+    1
+  ],
+  "width_m": 8.0,
   "depth_m": 6.0,
   "tag_height_m": 1.2,
   "anchors": {
-    "anchor_a": [0.0, 0.0, 1.2],
-    "anchor_b": [10.0, 0.0, 1.2],
-    "anchor_c": [0.0, 6.0, 1.2]
+    "anchor_a": [
+      0.0,
+      0.0,
+      1.2
+    ],
+    "anchor_b": [
+      8.0,
+      6.0,
+      1.2
+    ],
+    "anchor_c": [
+      0.0,
+      6.0,
+      1.2
+    ]
   },
   "zone_blend_m": 0.6,
   "bell_m": 1.8,
@@ -14,5 +30,7 @@
   "bell_interval_s": 2.4,
   "max_age_s": 0.5,
   "max_skew_s": 0.25,
-  "max_residual_m": 0.75
+  "max_residual_m": 0.75,
+  "smoothing_s": 0.12,
+  "hold_s": 0.35
 }

@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Start all local and remote engines and continuously display receiver status.
+set -Eeuo pipefail
+
+# Resolve root and create logs for this run.
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
+RUN_ID="$(date +%Y%m%d-%H%M%S)"
+LOG_DIR="$ROOT/logs/$RUN_ID"
+mkdir -p "$LOG_DIR"
+ln -sfn "$RUN_ID" "$ROOT/logs/latest"
+exec > >(tee -a "$LOG_DIR/start.log") 2>&1
+
+# Keep process IDs so Ctrl+C stops the engines launched by this script.
+declare -a PIDS=() NAMES=() MASTER_SOCKETS=() MASTER_HOSTS=()
+cleanup() {
+    local pid
+    trap - INT TERM EXIT
+    echo; echo "Stopping launched engines..."
+    for i in "${!PIDS[@]}"; do
+        if [[ ${NAMES[$i]} == supercollider ]]; then
+            pkill -TERM -P "${PIDS[$i]}" scsynth 2>/dev/null || true
+        fi
+    done
+    for pid in "${PIDS[@]:-}"; do kill -TERM "$pid" 2>/dev/null || true; done
+    for pid in "${PIDS[@]:-}"; do wait "$pid" 2>/dev/null || true; done
+    for i in "${!MASTER_SOCKETS[@]}"; do
+        ssh -S "${MASTER_SOCKETS[$i]}" -O exit "${MASTER_HOSTS[$i]}" >/dev/null 2>&1 || true
+    done
+    echo "Stopped. Logs: $LOG_DIR"
+}
+trap cleanup INT TERM EXIT
+
+# Defaults for the provided devices. `./start verbose` prompts to change them.
+RECEIVER_IP="$(tailscale ip -4 | head -n 1)"
+USB_DEVICE="/dev/serial/by-id/usb-Hiker_sudio_Virtual_COM_Port_6D9421595486Port-if00"
+USB_SLOT=2; USB_BIAS=250
+BOB_HOST="bob@100.89.211.121"; BOB_DEVICE="/dev/serial/by-id/usb-Hiker_sudio_Virtual_COM_Port_6D9714905486Port-if00"
+BOB_SLOT=1; BOB_BIAS=250
+ALICE_HOST="alice@100.70.46.44"; ALICE_DEVICE="/dev/serial/by-id/usb-Hiker_sudio_Virtual_COM_Port_6D8D137A5486Port-if00"
+ALICE_SLOT=0; ALICE_BIAS=250
+OSC_PORT=57120; CAPTURE_DIR=""; SPLIT_AUDIO=false; TAG_IDS="0 1"
+DEMO=false
+if [[ "${1:-}" == demo ]]; then DEMO=true; fi
+
+# Verbose mode prompts for network, serial, calibration, capture, and audio values.
+if [[ "${1:-}" == "verbose" ]]; then
+    read -r -p "Ubuntu Tailscale IP [$RECEIVER_IP]: " v; RECEIVER_IP="${v:-$RECEIVER_IP}"
+    read -r -p "Local USB device [$USB_DEVICE]: " v; USB_DEVICE="${v:-$USB_DEVICE}"
+    read -r -p "Local USB slot [$USB_SLOT]: " v; USB_SLOT="${v:-$USB_SLOT}"
+    read -r -p "Local USB bias mm [$USB_BIAS]: " v; USB_BIAS="${v:-$USB_BIAS}"
+    read -r -p "Bob SSH target [$BOB_HOST]: " v; BOB_HOST="${v:-$BOB_HOST}"
+    read -r -p "Bob device [$BOB_DEVICE]: " v; BOB_DEVICE="${v:-$BOB_DEVICE}"
+    read -r -p "Bob slot [$BOB_SLOT]: " v; BOB_SLOT="${v:-$BOB_SLOT}"
+    read -r -p "Bob bias mm [$BOB_BIAS]: " v; BOB_BIAS="${v:-$BOB_BIAS}"
+    read -r -p "Alice SSH target [$ALICE_HOST]: " v; ALICE_HOST="${v:-$ALICE_HOST}"
+    read -r -p "Alice device [$ALICE_DEVICE]: " v; ALICE_DEVICE="${v:-$ALICE_DEVICE}"
+    read -r -p "Alice slot [$ALICE_SLOT]: " v; ALICE_SLOT="${v:-$ALICE_SLOT}"
+    read -r -p "Alice bias mm [$ALICE_BIAS]: " v; ALICE_BIAS="${v:-$ALICE_BIAS}"
+    read -r -p "OSC port [57120]: " v; OSC_PORT="${v:-$OSC_PORT}"
+    read -r -p "Capture directory (blank disables): " CAPTURE_DIR
+    read -r -p "Six-channel headphones? [y/N]: " v; [[ "$v" =~ ^[Yy]$ ]] && SPLIT_AUDIO=true
+    read -r -p "Tag IDs in headphone order [0 1]: " v; TAG_IDS="${v:-$TAG_IDS}"
+fi
+
+# Check local software and anchor availability before starting services.
+[[ -x "$ROOT/.venv/bin/python" ]] || { echo "Missing .venv/bin/python"; exit 1; }
+if [[ "$DEMO" == false ]]; then
+    [[ -e "$USB_DEVICE" ]] || { echo "Local anchor missing: $USB_DEVICE"; exit 1; }
+    "$ROOT/.venv/bin/python" "$ROOT/configure_anchor.py" "$USB_DEVICE" --slot "$USB_SLOT"
+fi
+
+# Start an engine with its own logfile and stream output live into the terminal.
+start_engine() {
+    local name=$1; shift
+    echo "Starting $name..."
+    "$@" > >(tee -a "$LOG_DIR/$name.log") 2>&1 &
+    PIDS+=("$!"); NAMES+=("$name")
+}
+
+# Authenticate in the foreground so the password prompts are usable. The
+# temporary SSH control connections are closed in cleanup; no password is saved.
+authenticate_pi() {
+    local name=$1 host=$2 socket="$LOG_DIR/$1.ssh"
+    echo "Authenticate $name at $host:"
+    ssh -M -N -f -S "$socket" -o ControlMaster=yes -o ControlPersist=30s \
+        -o PreferredAuthentications=password -o PubkeyAuthentication=no \
+        -o ConnectTimeout=8 "$host"
+    MASTER_SOCKETS+=("$socket"); MASTER_HOSTS+=("$host")
+}
+if [[ "$DEMO" == false ]]; then
+    authenticate_pi bob "$BOB_HOST"
+    authenticate_pi alice "$ALICE_HOST"
+fi
+
+# Start USB and UDP reception before remote Pi senders, then verify HTTP state.
+if [[ "$DEMO" == false ]]; then
+start_engine receiver "$ROOT/.venv/bin/python" "$ROOT/receiver_udp.py" --bind "$RECEIVER_IP" --device "$USB_DEVICE" --anchor-slot "$USB_SLOT" --bias-mm "$USB_BIAS"
+for _ in {1..30}; do curl -fsS http://127.0.0.1:8780/api/state >/dev/null 2>&1 && break; sleep 0.25; done
+curl -fsS http://127.0.0.1:8780/api/state >/dev/null
+
+# Launch a Pi sender over SSH. Passwords remain interactive and are not saved.
+start_pi() {
+    local name=$1 host=$2 device=$3 anchor=$4 slot=$5 bias=$6
+    echo "Connecting to $name at $host..."
+    ssh -n -S "$LOG_DIR/$name.ssh" -o BatchMode=yes "$host" "cd ~/echo/uwb_synth && if fuser -s '$device'; then echo 'Serial device already in use: $device' >&2; exit 1; fi; exec python3 serial_monitor.py '$device' --anchor '$anchor' --anchor-slot '$slot' --bias-mm '$bias' --udp-host '$RECEIVER_IP'" > >(tee -a "$LOG_DIR/$name.log") 2>&1 &
+    PIDS+=("$!"); NAMES+=("$name")
+}
+start_pi bob "$BOB_HOST" "$BOB_DEVICE" anchor_b "$BOB_SLOT" "$BOB_BIAS"
+start_pi alice "$ALICE_HOST" "$ALICE_DEVICE" anchor_c "$ALICE_SLOT" "$ALICE_BIAS"
+fi
+
+# Validate the two IDs and write a SuperCollider array with comma separators.
+read -r -a TAG_ID_ARRAY <<< "$TAG_IDS"
+if [[ ${#TAG_ID_ARRAY[@]} -ne 2 || ! ${TAG_ID_ARRAY[0]} =~ ^[0-9]+$ || ! ${TAG_ID_ARRAY[1]} =~ ^[0-9]+$ || ${TAG_ID_ARRAY[0]} == ${TAG_ID_ARRAY[1]} ]]; then
+    echo "Tag IDs must be two distinct nonnegative integers (for example: 0 1)"
+    exit 1
+fi
+SC_TAG_IDS="${TAG_ID_ARRAY[0]}, ${TAG_ID_ARRAY[1]}"
+
+# Write audio startup options with the configured IDs and optional stem path.
+SC_CAPTURE=nil
+if [[ -n "$CAPTURE_DIR" ]]; then
+    mkdir -p "$CAPTURE_DIR"
+    SC_CAPTURE="\"$ROOT/$CAPTURE_DIR/stems.wav\""
+    [[ "$CAPTURE_DIR" = /* ]] && SC_CAPTURE="\"$CAPTURE_DIR/stems.wav\""
+fi
+SC_SPLIT=false; [[ "$SPLIT_AUDIO" == true ]] && SC_SPLIT=true
+cat > "$LOG_DIR/audio.scd" <<EOF_SC
+(
+Server.default.options.numOutputBusChannels = if($SC_SPLIT, 6, 2);
+~danceGUI = false;
+~danceSplit = $SC_SPLIT;
+~danceTagIDs = [$SC_TAG_IDS];
+~danceCapturePath = $SC_CAPTURE;
+"$ROOT/dance.scd".load;
+)
+EOF_SC
+
+# Start SuperCollider, then the position and interaction controller.
+start_engine supercollider env QT_QPA_PLATFORM=offscreen pw-jack sclang -D "$LOG_DIR/audio.scd"
+
+# Route the stereo room mix to this Ubuntu host's built-in headphone jack.
+# The two Pi Bluetooth headsets are not SuperCollider outputs.
+HEADPHONE_SINK="alsa_output.pci-0000_00_1f.3.analog-stereo"
+if command -v pw-link >/dev/null && pactl list short sinks | grep -Fq "$HEADPHONE_SINK"; then
+    for _ in {1..40}; do
+        pw-link -o | grep -Fxq 'SuperCollider:out_1' && break
+        sleep 0.25
+    done
+    pw-link 'SuperCollider:out_1' "$HEADPHONE_SINK:playback_FL" 2>/dev/null || true
+    pw-link 'SuperCollider:out_2' "$HEADPHONE_SINK:playback_FR" 2>/dev/null || true
+    echo "Room mix routed to the Ubuntu headphone jack."
+else
+    echo "Ubuntu headphone output unavailable; inspect PipeWire routing."
+fi
+CONTROLLER=("$ROOT/.venv/bin/python" "$ROOT/positions.py" --osc-port "$OSC_PORT")
+if [[ "$DEMO" == true ]]; then
+    CONTROLLER+=(--demo)
+else
+    CONTROLLER+=(--state-url http://127.0.0.1:8780/api/state)
+fi
+if [[ -n "$CAPTURE_DIR" ]]; then CONTROLLER+=(--capture-dir "$ROOT/$CAPTURE_DIR"); fi
+start_engine controller "${CONTROLLER[@]}"
+
+# Monitor live readings until Ctrl+C. Every loop refreshes values and ages.
+if [[ "$DEMO" == true ]]; then
+    echo "Demo sound running through Ubuntu headphones."
+else
+    echo "Engines running. Range dashboard on Ubuntu: http://127.0.0.1:8780/"
+    echo "From another computer, open an SSH tunnel: ssh -L 8780:127.0.0.1:8780 dc@$RECEIVER_IP"
+    echo "Then open this local link: http://127.0.0.1:8780/"
+fi
+echo "Logs: $LOG_DIR"
+while true; do
+    sleep 2
+    printf '\n[%s] ' "$(date +%H:%M:%S)"
+    if [[ "$DEMO" == false ]]; then
+    curl -fsS http://127.0.0.1:8780/api/state | "$ROOT/.venv/bin/python" -c 'import json,sys; s=json.load(sys.stdin)["ranges"]; print(" | ".join(("{}={:.2f}m ({:.2f}s)".format(k,v["distance_m"],v["age_s"]) if not v["stale"] else "{}=STALE ({:.2f}s)".format(k,v["age_s"])) for k,v in sorted(s.items())) or "waiting for UWB ranges")'
+    else
+        echo "Demo positions active"
+    fi
+    for i in "${!PIDS[@]}"; do if ! kill -0 "${PIDS[$i]}" 2>/dev/null; then echo "Engine exited: ${NAMES[$i]}"; exit 1; fi; done
+done

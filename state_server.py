@@ -1,13 +1,21 @@
+"""Publish the last accepted range per anchor and tag with receiver-local age."""
+
 import json
 import math
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock, Thread
 
-STALE_AFTER_S = 1.0
+from range_filter import STALE_AFTER_S
+from uwb_frame import MISSING_RANGE
+
+# These identities are shared by the dashboard and the position consumer.
+USB_ANCHOR = "anchor_a"
+ANCHORS = (USB_ANCHOR, "anchor_b", "anchor_c")
 _latest = {}
 _lock = Lock()
 
+# The local dashboard shows the two installation tags and polls the JSON view.
 PAGE = b"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -35,6 +43,7 @@ const statusLabel = document.getElementById("status");
 const cells = document.querySelectorAll("td[id]");
 
 async function refresh() {
+  // Render the last value for each pair and mark readings that have expired.
   try {
     const response = await fetch("/api/state", { cache: "no-store" });
     if (!response.ok) throw new Error(response.status);
@@ -66,9 +75,23 @@ refresh();
 
 
 def update_range(anchor, tag, seq, raw_mm, distance_m):
-    if not math.isfinite(distance_m) or distance_m < 0:
-        return
+    """Validate and timestamp one candidate range, returning whether it was stored."""
+    if (
+        type(anchor) is not str or anchor not in ANCHORS
+        or type(tag) is not int or not 0 <= tag <= 0xFFFF
+        or type(seq) is not int or not 0 <= seq <= 0xFF
+        or type(raw_mm) is not int or not 0 < raw_mm < MISSING_RANGE
+        or type(distance_m) not in (int, float)
+    ):
+        return False
+    try:
+        distance_m = float(distance_m)
+    except OverflowError:
+        return False
+    if not math.isfinite(distance_m) or not 0 <= distance_m < MISSING_RANGE / 1000:
+        return False
 
+    # Store only validated readings. Age starts when the receiver accepts them.
     with _lock:
         _latest[f"{anchor}-{tag}"] = {
             "anchor": anchor,
@@ -78,9 +101,11 @@ def update_range(anchor, tag, seq, raw_mm, distance_m):
             "distance_m": distance_m,
             "received_at": time.monotonic(),
         }
+    return True
 
 
 def snapshot():
+    """Add age and staleness as of one clock sample and hide internal timestamps."""
     with _lock:
         now = time.monotonic()
         ranges = {}
@@ -94,7 +119,10 @@ def snapshot():
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Serve the dashboard and its JSON API on the same origin."""
+
     def do_GET(self):
+        """Return the requested view with caching disabled."""
         if self.path == "/":
             data, mime = PAGE, "text/html; charset=utf-8"
         elif self.path == "/api/state":
@@ -112,10 +140,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, *_):
-        pass
+        """Suppress repetitive dashboard poll logging."""
 
 
 def start_state_server(port=8780):
+    """Launch the loopback HTTP server and return it for lifecycle management."""
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     Thread(target=server.serve_forever, daemon=True).start()
     return server

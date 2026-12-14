@@ -223,3 +223,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local Obsidian vault and participant session captures
+/.echo-vault/
+/recordings/
+
+# Runtime logs from the all-engines launcher
+/logs/
