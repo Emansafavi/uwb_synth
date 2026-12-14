@@ -33,6 +33,8 @@ For discrete headphones, connect both to **Ubuntu** and use a JACK or PipeWire J
 
 ## Capture for DDSP
 
+For a step-by-step collaborator handout and the recording helper, see [Recording Echo for Eman](docs/RECORDING_FOR_EMAN.md). It describes exporting three mono, 48 kHz, 32-bit float WAVs from the finalized capture; the original six-channel WAV is retained.
+
 Use a fresh directory per take under the Git-ignored `recordings/`. Select a take with `python3 positions.py --capture-dir recordings/TAKE` and add `--demo` for a synthetic rehearsal. The controller writes `session.json` with configuration and clock metadata, plus `ticks.jsonl` with the observations, tracking decisions and exact outgoing OSC for each control tick. Keep demo and participant recordings identifiable.
 
 1. Create the take directory. Set `~danceCapturePath = "/absolute/path/to/recordings/TAKE/stems.wav";` and evaluate `dance.scd`. Wait for SuperCollider to report `Recording` before starting the controller. Leave monitor controls and test buttons alone during a take if the stems should reflect automated events only.
