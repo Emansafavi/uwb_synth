@@ -1,0 +1,13 @@
+# UWB Synthesis Project Requirements
+
+# Core dependencies
+numpy>=1.20.0
+scipy>=1.7.0
+
+# Testing dependencies
+pytest>=6.0.0
+unittest2>=1.1.0
+
+# Development dependencies
+black>=21.0.0
+flake8>=3.8.0
