@@ -1,0 +1,108 @@
+import importlib.util
+import json
+import wave
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+rp = _load("render_echo_pilot")
+
+
+def test_write_wav_roundtrip_and_clip(tmp_path):
+    x = np.array([0.0, 0.5, -0.5, 1.5], dtype=np.float32)
+    n = rp.write_wav(tmp_path / "a.wav", x)
+    assert n == 1
+    with wave.open(str(tmp_path / "a.wav")) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 48000)
+        pcm = np.frombuffer(w.readframes(4), "<i2")
+    assert pcm[3] == 32767 and abs(pcm[1] - 16384) <= 1
+    with pytest.raises(FileExistsError):
+        rp.write_wav(tmp_path / "a.wav", x)
+    with pytest.raises(ValueError):
+        rp.write_wav(tmp_path / "bad.wav", [np.nan])
+
+
+@pytest.mark.skipif(not Path(rp.DEFAULT_DDSP, "engine_ddsp").exists(), reason="ddsp worktree missing")
+def test_render_end_to_end_deterministic(tmp_path):
+    torch = pytest.importorskip("torch")
+    mk3 = _load("make_echo_3ctrl_variant")
+    names = mk3.KEEP
+    src = tmp_path / "src"
+    for i, split in enumerate(["train", "val"]):
+        d = src / f"tag1_curve_00{i}"
+        (d / "raw").mkdir(parents=True)
+        c = np.random.default_rng(i).random((450, 5)).astype(np.float32)
+        nm = ["x_m", "y_m", "x_normalized", "y_normalized", "speed_m_s"]
+        np.savez(d / "aligned_controls.npz", controls=c, valid_mask=np.ones((450, 5), bool),
+                 frame_times_s=np.arange(450) / 100, channel_names=np.array(nm),
+                 audio_sample_bounds=np.array([0, 216000]))
+        with wave.open(str(d / "raw" / "audio.wav"), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
+            w.writeframes((np.random.default_rng(5).standard_normal(216000) * 300).astype("<i2").tobytes())
+        (d / "alignment_manifest.json").write_text(json.dumps({
+            "profile": "mono_48k_100hz_v1", "split": split, "audio": {"path": "raw/audio.wav"},
+            "channels": [{"name": n, "osc_address": f"/pilot/{n}", "osc_arg_index": j} for j, n in enumerate(nm)],
+            "validity": {"per_channel": {n: {} for n in nm}}}))
+    data = mk3.make_variant(src, tmp_path / "data")
+    GenericControlDDSP, DS, _ = rp._import_ddsp(rp.DEFAULT_DDSP)
+    DS(str(data), "val", chunk_s=4., train=False)
+    cfg = {"model": dict(n_sounds=1, hidden_size=8, n_harmonic=4, n_bands=8, sampling_rate=48000,
+                         block_size=480, sound_emb_dim=2)}
+    model = GenericControlDDSP(n_controls=3, channel_names=names, **cfg["model"])
+    ck = tmp_path / "m.pt"
+    torch.save({"model_state_dict": model.state_dict(), "step": 7, "best_val_loss": 1.0, "config": cfg}, ck)
+    for o in ("o1", "o2"):
+        assert rp.main(["render", "--ckpt", str(ck), "--data_root", str(data), "--out", str(tmp_path / o)]) == 0
+    a = (tmp_path / "o1" / "tag1_curve_001_pred.wav").read_bytes()
+    b = (tmp_path / "o2" / "tag1_curve_001_pred.wav").read_bytes()
+    assert a == b  # fixed seed -> identical
+    assert (tmp_path / "o1" / "tag1_curve_001_target.wav").read_bytes() == (
+        src / "tag1_curve_001/raw/audio.wav").read_bytes()
+    with wave.open(str(tmp_path / "o1/tag1_curve_001_pred.wav")) as w:
+        assert w.getnframes() == 216000
+    m = json.loads((tmp_path / "o1" / "render_manifest.json").read_text())
+    assert m["takes"][0]["finite"] and m["ckpt_step"] == 7
+    with pytest.raises(FileExistsError):
+        rp.main(["render", "--ckpt", str(ck), "--data_root", str(data), "--out", str(tmp_path / "o1")])
+    out = tmp_path / "b2.json"
+    args = ["b2", "--ckpt", str(ck), "--data_root", str(data), "--out", str(out), "--noise_seeds", "2"]
+    assert rp.main(args) == 0
+    scores = json.loads(out.read_text())[str(ck)]
+    assert scores["silence"]["n"] == 1
+    for key in ("normal", "train_take_controls", "time_shuffled"):
+        assert scores[key]["n"] == 2 and np.isfinite(scores[key]["mean"])
+    with pytest.raises(FileExistsError):
+        rp.main(args)
+
+
+def test_b2_paired_noise_and_whole_row_shuffle():
+    torch = pytest.importorskip("torch")
+    from types import SimpleNamespace
+    seen = []
+
+    def model(c, sid):
+        seen.append((c.clone(), torch.rand(1)))
+        return c[:, :, :1]
+
+    trainer = SimpleNamespace(spectral_loss=lambda p, a, *_: (p-a).abs().mean(),
+                              silence_loss_fn=lambda a, *_: a.abs().mean())
+    controls = np.arange(2400).reshape(800, 3)
+    batch = [dict(controls=c, audio=c[:, 0], sound_id=0) for c in np.split(controls, 2)]
+    train = SimpleNamespace(loaded=[dict(controls=controls + 7)])
+    result = rp.eval_variants(model, batch, train, [], .75, [0], trainer)
+    assert result["normal"] == [0] and result["train_take_controls"] == [7]
+    assert result["time_shuffled"][0] > 0
+    for src, shuf in zip(seen[0][0], seen[1][0]):
+        assert torch.equal(src, shuf[shuf[:, 0].argsort()])
+    assert seen[0][1] == seen[1][1] == seen[2][1]
