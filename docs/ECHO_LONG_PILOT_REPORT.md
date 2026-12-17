@@ -1,6 +1,6 @@
 # Echo tag-1 long pilot — 16–17 December 2026
 
-**Preliminary; independent review of the completed report and rerenders pending.**
+**Preliminary; the report, rerenders and results have received independent OpenAI review.** This remains a limited synthetic pilot, not an independent test of generalisation.
 On one synthetic validation take, matching controls gave lower spectral loss
 than constant, shuffled or donor controls. This shows **full-system control
 sensitivity**. Neither B1 nor B2 isolates learned dependence: in

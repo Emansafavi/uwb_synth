@@ -38,8 +38,17 @@ differences. The CPU/CUDA loss difference remains incompletely explained.
 | Initial pilot execution | general / claude-agent/sonnet | Six runs completed; session interrupted before handoff |
 | Pilot completion and hardening | general / openai/gpt-6.3-astra | `b0a4312`, `dfbc0f9`, `afb3fe8` |
 | Independent results, tool and fix reviews | general / openai/gpt-6.3-astra | Audited results; reviewed and verified safeguards |
-| Integration verification | general / openai/gpt-6.3-astra | See final session handoff for results |
+| Integration verification | general / openai/gpt-6.3-astra | 93 passed, 4 failed, 115 subtests passed in the DDSP Python 3.10 environment; see below |
 
 Claude was used with the user's earlier approval. On 17 December the user
 changed the instruction to OpenAI agents only; subsequent delegated work used
 OpenAI. The independent results audit was therefore OpenAI, not Opus.
+
+## Final verification and environment
+
+The full suite in the DDSP Python 3.10 environment had four failures: the
+alignment CLI test needs Matplotlib, which is not installed there, and three
+pre-existing ingest tests use `unittest.TestCase.enterContext`, which needs
+Python 3.11 or newer. Under system Python 3.12, all ten alignment tests and all
+seven ingest tests passed. The whitespace check passed. The independent
+review also checked the saved B2 averages and all 12 reconstructed WAVs.
