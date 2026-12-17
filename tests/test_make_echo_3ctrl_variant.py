@@ -79,6 +79,20 @@ def test_audio_must_stay_inside_take(tmp_path):
     path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="audio path"):
         mk3.make_variant(src, tmp_path / "dst")
+    assert not (tmp_path / "dst").exists()
+
+
+def test_last_take_symlink_escape_rejected_before_copy(tmp_path):
+    src = _src(tmp_path)
+    take = src / "tag1_curve_002"
+    (take / "linked").symlink_to(src / "tag1_curve_000/raw", target_is_directory=True)
+    path = take / "alignment_manifest.json"
+    m = json.loads(path.read_text())
+    m["audio"]["path"] = "linked/audio.wav"
+    path.write_text(json.dumps(m))
+    with pytest.raises(ValueError, match="audio path"):
+        mk3.make_variant(src, tmp_path / "dst")
+    assert not (tmp_path / "dst").exists()
 
 
 def test_refuses_overwrite(tmp_path):

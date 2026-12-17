@@ -145,8 +145,26 @@ and keep the fixed pitch pathway in mind when comparing conditions.
 
 From the experiment worktree in Bash. Existing dataset indexes are required
 for evaluation. Use a fresh `O` for any repeat; the value shown is the recorded
-run. The two test files passed (7 tests, no skips), including whole-row
-shuffle, paired noise, tail length, fixed-seed repeat, PCM and overwrite checks.
+run. The two test files passed (30 tests, no skips after review fixes),
+including whole-row shuffle, paired noise, tail length, fixed-seed repeat,
+PCM, stale index, malformed input, symlink and overwrite checks.
+
+After review, both commands cross-check the sorted tag-1 take directories,
+index entries, channel order, splits and frame counts before using the trainer
+loader. Each take must have zero-based 100 Hz timestamps (1 µs tolerance),
+matching manifest and NPZ bounds `[0, 480 × frames]`, and exactly that many
+readable mono 48 kHz PCM16 samples. These are structural checks, not evidence
+of timing accuracy or unchanged file contents since training. Both existing
+variants passed read-only validation and loading (three train takes, seven
+validation chunks each). The variant builder now checks every audio path
+before creating its destination. Keep outputs outside the dataset root.
+
+New B2 runs retain the checkpoint-keyed scores JSON and additionally require a
+fresh `<out>.meta.json` sidecar. It records the device, Torch version, threads,
+input roots, channels, validation and donor curves, chunk count and length,
+noise and shuffle seeds, loss settings, checkpoint steps and stored trainer
+hashes. The historical runs and recheck files predate this change; no sidecars
+were retrofitted and no scores or listening files were replaced.
 
 ```bash
 set -e

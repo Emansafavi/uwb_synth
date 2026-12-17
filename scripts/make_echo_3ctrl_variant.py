@@ -51,16 +51,26 @@ def make_variant(src, dst, mode="ctrl3"):
         raise ValueError(f"no takes in {src}")
 
     derived = {}
-    splits = {}
+    manifests = {}
+    audio = {}
     for t in takes:
+        if t.is_symlink():
+            raise ValueError(f"unexpected linked take: {t}")
+        m = json.loads((t / "alignment_manifest.json").read_text())
+        manifests[t.name] = m
+        rel = Path(m.get("audio", {}).get("path", "audio.wav"))
+        source = (t / rel).resolve()
+        if (rel.is_absolute() or ".." in rel.parts or not source.is_relative_to(t.resolve())
+                or not source.is_file() or rel.parts[0] in ("alignment_manifest.json", "aligned_controls.npz")):
+            raise ValueError(f"invalid audio path in {t}: {rel}")
+        audio[t.name] = (source, rel)
         with np.load(t / "aligned_controls.npz", allow_pickle=False) as archive:
             npz = dict(archive)
         derived[t.name] = (derive_controls(npz["controls"], npz["channel_names"]), npz)
-        splits[t.name] = json.loads((t / "alignment_manifest.json").read_text()).get("split")
 
     const = None
     if mode == "const3":
-        tr = [derived[n][0] for n in derived if splits[n] == "train"]
+        tr = [derived[n][0] for n in derived if manifests[n].get("split") == "train"]
         const = np.concatenate(tr, axis=0).mean(axis=0).astype(np.float32)
 
     dst.mkdir(parents=True)
@@ -78,12 +88,10 @@ def make_variant(src, dst, mode="ctrl3"):
                  frame_times_s=npz["frame_times_s"],
                  channel_names=np.array(KEEP),
                  audio_sample_bounds=npz["audio_sample_bounds"])
-        (out / "raw").mkdir()
-        m = json.loads((t / "alignment_manifest.json").read_text())
-        audio_rel = Path(m.get("audio", {}).get("path", "audio.wav"))
-        if audio_rel.is_absolute() or ".." in audio_rel.parts:
-            raise ValueError(f"invalid audio path: {audio_rel}")
-        shutil.copy2(t / audio_rel, out / audio_rel)
+        m = manifests[t.name]
+        source, audio_rel = audio[t.name]
+        (out / audio_rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, out / audio_rel)
         by_name = {c["name"]: c for c in m["channels"]}
         new_ch = []
         for i, k in enumerate(KEEP):

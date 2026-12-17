@@ -13,7 +13,8 @@ Subcommands
   b2      evaluation-only control ablations on the val split for one or more
           checkpoints: normal / time-shuffled controls / controls taken from a
           training take. Torch is seeded before every evaluation (the model's
-          noise branch uses unseeded torch.rand otherwise).
+          noise branch uses unseeded torch.rand otherwise). Scores are accompanied
+          by <out>.meta.json with the evaluation settings.
 """
 import argparse
 import json
@@ -26,6 +27,7 @@ import numpy as np
 DEFAULT_DDSP = "/home/marcello/Documents/interactive_ddsp-wt-imports"
 CHUNK_FRAMES = 400  # 4 s at 100 Hz (matches training chunk_s = 4.0)
 BLOCK = 480
+CHANNELS = ["x_normalized", "y_normalized", "speed_m_s"]
 
 
 def _import_ddsp(ddsp_root):
@@ -38,15 +40,76 @@ def _import_ddsp(ddsp_root):
     return GenericControlDDSP, PairedTakeDataset, T
 
 
-def indexed_dataset(dataset, root, split):
+def validate_take(take, manifest):
+    """The pilot loader reads the whole WAV from sample zero as signed PCM16."""
+    with np.load(take / "aligned_controls.npz", allow_pickle=False) as a:
+        controls = a["controls"]
+        n = len(controls)
+        if (not n or controls.shape != (n, len(CHANNELS)) or not np.isfinite(controls).all()
+                or a["channel_names"].tolist() != CHANNELS):
+            raise ValueError(f"invalid controls in {take}")
+        times = a["frame_times_s"]
+        if times.shape != (n,) or not np.allclose(times, np.arange(n) / 100, rtol=0, atol=1e-6):
+            raise ValueError(f"invalid 100 Hz frame timestamps in {take}")
+        bounds = [0, n * BLOCK]
+        if not np.array_equal(a["audio_sample_bounds"], bounds):
+            raise ValueError(f"invalid audio bounds in {take}")
+
+    profile = {"profile": "mono_48k_100hz_v1", "audio_sample_bounds": bounds,
+               "sample_rate_hz": 48000, "audio_sample_width_bytes": 2,
+               "frame_rate_hz": 100, "block_size_samples": BLOCK,
+               "frame_sampling_convention": "frame_start_zoh", "n_frames": n,
+               "n_channels": len(CHANNELS), "raw_audio_samples": bounds[1]}
+    if not {"profile", "audio_sample_bounds"} <= manifest.keys() or any(
+            manifest.get(k, v) != v for k, v in profile.items()):
+        raise ValueError(f"invalid manifest profile or bounds in {take}")
+    rel = Path(manifest.get("audio", {}).get("path", "audio.wav"))
+    audio = take / rel
+    if rel.is_absolute() or ".." in rel.parts or not audio.resolve().is_relative_to(take):
+        raise ValueError(f"invalid audio path in {take}")
+    with wave.open(str(audio), "rb") as wav:
+        if (wav.getnchannels() != 1 or wav.getframerate() != 48000 or wav.getsampwidth() != 2
+                or wav.getcomptype() != "NONE" or wav.getnframes() != bounds[1]
+                or len(wav.readframes(bounds[1])) != 2 * bounds[1]):
+            raise ValueError(f"expected exactly {bounds[1]} mono 48 kHz PCM16 samples in {audio}")
+    return n
+
+
+def validated_index(root):
+    """Cross-check cached paths and ordering against the actual tag-1 takes."""
+    root = Path(root).resolve()
+    index = json.loads((root / "index.json").read_text())
+    takes = sorted(p for p in root.iterdir() if p.is_dir())
+    channels = [dict(name=name, arg_index=i, osc_address=f"/pilot/{name}")
+                for i, name in enumerate(CHANNELS)]
+    if (not takes or Path(index["source_dir"]).resolve() != root
+            or index["n_files"] != len(takes) or len(index["files"]) != len(takes)
+            or index["sound_ids"] != {"tag1": 0} or index["channels"] != channels):
+        raise ValueError("dataset index does not match pilot data root or channels")
+    for take, entry in zip(takes, index["files"]):
+        sound, _, curve = take.name.partition("_curve_")
+        if take.is_symlink() or sound != "tag1" or not curve:
+            raise ValueError(f"unexpected pilot take {take}")
+        for key, name in (("path", "aligned_controls.npz"), ("manifest_path", "alignment_manifest.json")):
+            if Path(entry[key]).resolve() != take / name:
+                raise ValueError(f"stale index {key} for {take}")
+        m = json.loads((take / "alignment_manifest.json").read_text())
+        actual = [dict(name=c["name"], arg_index=c["osc_arg_index"], osc_address=c["osc_address"])
+                  for c in m["channels"]]
+        if (actual != channels or m["split"] not in ("train", "val")
+                or entry["split"] != m["split"] or entry["sound"] != sound or entry["curve"] != curve
+                or entry["n_frames"] != validate_take(take, m)):
+            raise ValueError(f"index or manifest mismatch in {take}")
+    return index
+
+
+def indexed_dataset(dataset, root, split, index=None):
+    if index is None:
+        index = validated_index(root)
+
     # The trainer otherwise silently rewrites a missing/stale cache.
     class ReadOnlyDataset(dataset):
         def _build_index(self, root):
-            root = Path(root)
-            index = json.loads((root / "index.json").read_text())
-            if (Path(index["source_dir"]).resolve() != root.resolve()
-                    or index["n_files"] != sum(p.is_dir() for p in root.iterdir())):
-                raise ValueError("dataset index does not match data root")
             return index
 
     return ReadOnlyDataset(root, split, chunk_s=4.0, train=split == "train")
@@ -97,12 +160,19 @@ def render_take(model, controls, sound_id, seed, device="cpu", chunk_frames=CHUN
     return np.concatenate(out).astype(np.float32)
 
 
-def cmd_render(a):
-    _, DS, _ = _import_ddsp(a.ddsp_root)
-    out = Path(a.out)
-    if out.exists():
+def check_output(out, root):
+    if out.exists() or out.is_symlink():
         raise FileExistsError(f"refusing to overwrite {out}")
-    ds = indexed_dataset(DS, a.data_root, "val")
+    if out.resolve().is_relative_to(Path(root).resolve()) or out.absolute().is_relative_to(Path(root).absolute()):
+        raise ValueError("output must be outside the input dataset")
+
+
+def cmd_render(a):
+    out = Path(a.out)
+    check_output(out, a.data_root)
+    index = validated_index(a.data_root)
+    _, DS, _ = _import_ddsp(a.ddsp_root)
+    ds = indexed_dataset(DS, a.data_root, "val", index)
     names = [c["name"] for c in ds.index["channels"]]
     model, ck = load_model(a.ckpt, a.ddsp_root, a.device, len(names), names)
     out.mkdir(parents=True)
@@ -159,21 +229,36 @@ def eval_variants(model, ds_val, ds_train, scales, overlap, noise_seeds, trainer
 
 
 def cmd_b2(a):
-    if Path(a.out).exists():
-        raise FileExistsError(f"refusing to overwrite {a.out}")
+    sidecar = Path(f"{a.out}.meta.json")
+    check_output(Path(a.out), a.data_root)
+    check_output(sidecar, a.data_root)
     if a.noise_seeds < 1:
         raise ValueError("positive noise seed count required")
+    index = validated_index(a.data_root)
     _, DS, trainer = _import_ddsp(a.ddsp_root)
-    dv = indexed_dataset(DS, a.data_root, "val")
-    dt = indexed_dataset(DS, a.data_root, "train")
+    import torch
+    dv = indexed_dataset(DS, a.data_root, "val", index)
+    dt = indexed_dataset(DS, a.data_root, "train", index)
+    if not len(dv) or len(dt.loaded[0]["controls"]) < CHUNK_FRAMES:
+        raise ValueError("B2 requires full validation and donor chunks")
     names = [c["name"] for c in dv.index["channels"]]
     scales = [4096, 2048, 1024, 512, 256, 128]
+    meta = dict(device=a.device, torch_version=str(torch.__version__), threads=torch.get_num_threads(),
+                data_root=str(Path(a.data_root).resolve()), ddsp_root=str(Path(a.ddsp_root).resolve()),
+                channels=names, chunk_frames=CHUNK_FRAMES, chunks=len(dv),
+                validation_curves=[t["curve"] for t in dv.loaded], donor_curve=dt.loaded[0]["curve"],
+                noise_seeds=list(range(a.noise_seeds)), shuffle_seed=123, scales=scales,
+                overlap=0.75, checkpoints={})
     out = {}
     for ck in a.ckpt:
-        model, _ = load_model(ck, a.ddsp_root, a.device, len(names), names)
-        r = eval_variants(model, dv, dt, scales, 0.75, range(a.noise_seeds), trainer, a.device)
+        model, state = load_model(ck, a.ddsp_root, a.device, len(names), names)
+        meta["checkpoints"][str(ck)] = dict(step=int(state["step"]), trainer_git=state["config"].get("git_hash"))
+        r = eval_variants(model, dv, dt, scales, meta["overlap"], meta["noise_seeds"],
+                          trainer, a.device, meta["shuffle_seed"])
         out[str(ck)] = {k: {"mean": float(np.mean(v)), "std": float(np.std(v)), "n": len(v)} for k, v in r.items()}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    with sidecar.open("x") as f:
+        json.dump(meta, f, indent=2, allow_nan=False)
     with Path(a.out).open("x") as f:
         json.dump(out, f, indent=2, allow_nan=False)
     print(json.dumps(out, indent=2))

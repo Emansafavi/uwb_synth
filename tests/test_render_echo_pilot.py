@@ -33,11 +33,12 @@ def test_write_wav_roundtrip_and_clip(tmp_path):
         rp.write_wav(tmp_path / "bad.wav", [np.nan])
 
 
-@pytest.mark.skipif(not Path(rp.DEFAULT_DDSP, "engine_ddsp").exists(), reason="ddsp worktree missing")
-def test_render_end_to_end_deterministic(tmp_path):
-    torch = pytest.importorskip("torch")
+@pytest.fixture
+def indexed(tmp_path):
+    if not Path(rp.DEFAULT_DDSP, "engine_ddsp").exists():
+        pytest.skip("ddsp worktree missing")
+    pytest.importorskip("torch")
     mk3 = _load("make_echo_3ctrl_variant")
-    names = mk3.KEEP
     src = tmp_path / "src"
     for i, split in enumerate(["train", "val"]):
         d = src / f"tag1_curve_00{i}"
@@ -52,11 +53,75 @@ def test_render_end_to_end_deterministic(tmp_path):
             w.writeframes((np.random.default_rng(5).standard_normal(216000) * 300).astype("<i2").tobytes())
         (d / "alignment_manifest.json").write_text(json.dumps({
             "profile": "mono_48k_100hz_v1", "split": split, "audio": {"path": "raw/audio.wav"},
+            "audio_sample_bounds": [0, 216000],
             "channels": [{"name": n, "osc_address": f"/pilot/{n}", "osc_arg_index": j} for j, n in enumerate(nm)],
             "validity": {"per_channel": {n: {} for n in nm}}}))
     data = mk3.make_variant(src, tmp_path / "data")
-    GenericControlDDSP, DS, _ = rp._import_ddsp(rp.DEFAULT_DDSP)
+    _, DS, _ = rp._import_ddsp(rp.DEFAULT_DDSP)
     DS(str(data), "val", chunk_s=4., train=False)
+    return data
+
+
+@pytest.mark.parametrize("cmd", ["render", "b2"])
+@pytest.mark.parametrize("fault", ["split", "path", "channels", "bounds", "audio_sample_bounds",
+                                   "frame_times_s", "profile", "width", "short", "truncated"])
+def test_reject_bad_dataset_before_checkpoint(indexed, tmp_path, cmd, fault):
+    take = indexed / "tag1_curve_001"
+    if fault in ("split", "path", "channels"):
+        path = indexed / "index.json"
+        idx = json.loads(path.read_text())
+        if fault == "channels":
+            idx["channels"].reverse()
+        else:
+            idx["files"][1][fault] = idx["files"][0][fault]
+        path.write_text(json.dumps(idx))
+    elif fault in ("profile", "bounds"):
+        path = take / "alignment_manifest.json"
+        m = json.loads(path.read_text())
+        if fault == "profile":
+            m["profile"] = "other"
+        else:
+            m["audio_sample_bounds"][0] = 1
+        path.write_text(json.dumps(m))
+    elif fault in ("audio_sample_bounds", "frame_times_s"):
+        path = take / "aligned_controls.npz"
+        with np.load(path) as a:
+            fields = dict(a)
+        fields[fault][-1] += 1
+        np.savez(path, **fields)
+    else:
+        path = take / "raw/audio.wav"
+        if fault == "truncated":
+            path.write_bytes(path.read_bytes()[:-2])
+        else:
+            with wave.open(str(path), "wb") as w:
+                w.setparams((1, 1 if fault == "width" else 2, 48000, 0, "NONE", ""))
+                w.writeframes(bytes(216000 if fault == "width" else 431998))
+    before = (indexed / "index.json").read_bytes()
+    out = tmp_path / "result"
+    with pytest.raises(ValueError):
+        rp.main([cmd, "--ckpt", "unused", "--data_root", str(indexed), "--out", str(out)])
+    assert not out.exists() and (indexed / "index.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("cmd", ["render", "b2"])
+def test_no_output_inside_data(tmp_path, cmd):
+    root = tmp_path / "data"
+    root.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    for parent in (root, alias):
+        with pytest.raises(ValueError, match="outside"):
+            rp.main([cmd, "--data_root", str(root), "--out", str(parent / "out"), "--ckpt", "unused"])
+    assert not list(root.iterdir())
+
+
+def test_render_end_to_end_deterministic(tmp_path, indexed):
+    torch = pytest.importorskip("torch")
+    GenericControlDDSP, _, _ = rp._import_ddsp(rp.DEFAULT_DDSP)
+    data = indexed
+    src = tmp_path / "src"
+    names = _load("make_echo_3ctrl_variant").KEEP
     cfg = {"model": dict(n_sounds=1, hidden_size=8, n_harmonic=4, n_bands=8, sampling_rate=48000,
                          block_size=480, sound_emb_dim=2)}
     model = GenericControlDDSP(n_controls=3, channel_names=names, **cfg["model"])
@@ -79,11 +144,20 @@ def test_render_end_to_end_deterministic(tmp_path):
     args = ["b2", "--ckpt", str(ck), "--data_root", str(data), "--out", str(out), "--noise_seeds", "2"]
     assert rp.main(args) == 0
     scores = json.loads(out.read_text())[str(ck)]
+    meta = json.loads((tmp_path / "b2.json.meta.json").read_text())
+    assert meta["device"] == "cpu" and meta["noise_seeds"] == [0, 1]
+    assert meta["shuffle_seed"] == 123 and meta["donor_curve"] == "000"
+    assert meta["chunks"] == 1 and meta["checkpoints"][str(ck)]["step"] == 7
     assert scores["silence"]["n"] == 1
     for key in ("normal", "train_take_controls", "time_shuffled"):
         assert scores[key]["n"] == 2 and np.isfinite(scores[key]["mean"])
     with pytest.raises(FileExistsError):
         rp.main(args)
+    other = tmp_path / "other.json"
+    (tmp_path / "other.json.meta.json").write_text("reserved")
+    with pytest.raises(FileExistsError):
+        rp.main(["b2", "--ckpt", "unused", "--data_root", str(data), "--out", str(other)])
+    assert not other.exists()
 
 
 def test_b2_paired_noise_and_whole_row_shuffle():
