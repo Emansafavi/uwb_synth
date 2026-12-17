@@ -252,15 +252,15 @@
     "semantic_hash": ""
   },
   "docs/ECHO_LONG_PILOT_REPORT.md": {
-    "mtime": 1797504136.8172112,
-    "seen": 1797504137.2826302,
-    "ast_hash": "133ea87ba52074f18ea50cabee14133f",
+    "mtime": 1797504263.0773895,
+    "seen": 1797504270.9690485,
+    "ast_hash": "443465abaa4f9369f14d306d47cb2eb2",
     "semantic_hash": ""
   },
   "docs/ECHO_PILOT_HANDOFF.md": {
-    "mtime": 1797504170.898256,
-    "seen": 1797504185.0976238,
-    "ast_hash": "7876b4a7cc6e51a620eff685d8c10892",
+    "mtime": 1797504263.0853896,
+    "seen": 1797504270.9690518,
+    "ast_hash": "01b3ba6eff28411dae54aaeddccb608c",
     "semantic_hash": ""
   }
 }
