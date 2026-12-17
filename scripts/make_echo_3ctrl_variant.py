@@ -34,8 +34,8 @@ def derive_controls(controls, names):
 
 
 def _take_dirs(src: Path):
-    return sorted(d for d in src.iterdir()
-                  if d.is_dir() and (d / "aligned_controls.npz").exists())
+    return sorted(d for d in src.iterdir() if d.is_dir() and (
+        (d / "aligned_controls.npz").exists() or (d / "aligned_controls.npz").is_symlink()))
 
 
 def make_variant(src, dst, mode="ctrl3"):
@@ -54,9 +54,13 @@ def make_variant(src, dst, mode="ctrl3"):
     manifests = {}
     audio = {}
     for t in takes:
-        if t.is_symlink():
-            raise ValueError(f"unexpected linked take: {t}")
-        m = json.loads((t / "alignment_manifest.json").read_text())
+        manifest = t / "alignment_manifest.json"
+        controls = t / "aligned_controls.npz"
+        if t.is_symlink() or manifest.is_symlink() or controls.is_symlink():
+            raise ValueError(f"unexpected linked take input: {t}")
+        m = json.loads(manifest.read_text())
+        if m.get("split") not in ("train", "val"):
+            raise ValueError(f"missing or invalid split for {t}")
         manifests[t.name] = m
         rel = Path(m.get("audio", {}).get("path", "audio.wav"))
         source = (t / rel).resolve()
@@ -64,7 +68,7 @@ def make_variant(src, dst, mode="ctrl3"):
                 or not source.is_file() or rel.parts[0] in ("alignment_manifest.json", "aligned_controls.npz")):
             raise ValueError(f"invalid audio path in {t}: {rel}")
         audio[t.name] = (source, rel)
-        with np.load(t / "aligned_controls.npz", allow_pickle=False) as archive:
+        with np.load(controls, allow_pickle=False) as archive:
             npz = dict(archive)
         derived[t.name] = (derive_controls(npz["controls"], npz["channel_names"]), npz)
 

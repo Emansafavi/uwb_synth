@@ -91,13 +91,18 @@ def validated_index(root):
         if take.is_symlink() or sound != "tag1" or not curve:
             raise ValueError(f"unexpected pilot take {take}")
         for key, name in (("path", "aligned_controls.npz"), ("manifest_path", "alignment_manifest.json")):
-            if Path(entry[key]).resolve() != take / name:
+            canonical = take / name
+            if Path(entry[key]).resolve() != canonical or canonical.is_symlink():
                 raise ValueError(f"stale index {key} for {take}")
+            # The loader joins relative audio to the supplied manifest's parent.
+            # Never pass an alias directory through after validating the real take.
+            entry[key] = str(canonical)
         m = json.loads((take / "alignment_manifest.json").read_text())
+        if m.get("split") not in ("train", "val") or entry.get("split") != m["split"]:
+            raise ValueError(f"missing or inconsistent split for {take}")
         actual = [dict(name=c["name"], arg_index=c["osc_arg_index"], osc_address=c["osc_address"])
                   for c in m["channels"]]
-        if (actual != channels or m["split"] not in ("train", "val")
-                or entry["split"] != m["split"] or entry["sound"] != sound or entry["curve"] != curve
+        if (actual != channels or entry["sound"] != sound or entry["curve"] != curve
                 or entry["n_frames"] != validate_take(take, m)):
             raise ValueError(f"index or manifest mismatch in {take}")
     return index

@@ -95,6 +95,29 @@ def test_last_take_symlink_escape_rejected_before_copy(tmp_path):
     assert not (tmp_path / "dst").exists()
 
 
+@pytest.mark.parametrize("name", ["alignment_manifest.json", "aligned_controls.npz"])
+def test_reject_linked_take_inputs(tmp_path, name):
+    src = _src(tmp_path)
+    path = src / "tag1_curve_002" / name
+    outside = tmp_path / name
+    path.rename(outside)
+    path.symlink_to(outside)
+    with pytest.raises(ValueError, match="linked"):
+        mk3.make_variant(src, tmp_path / "dst")
+    assert not (tmp_path / "dst").exists()
+
+
+def test_missing_split_not_silently_inferred(tmp_path):
+    src = _src(tmp_path)
+    path = src / "tag1_curve_002/alignment_manifest.json"
+    m = json.loads(path.read_text())
+    del m["split"]
+    path.write_text(json.dumps(m))
+    with pytest.raises(ValueError, match="split"):
+        mk3.make_variant(src, tmp_path / "dst", "const3")
+    assert not (tmp_path / "dst").exists()
+
+
 def test_refuses_overwrite(tmp_path):
     src = _src(tmp_path)
     (tmp_path / "dst").mkdir()

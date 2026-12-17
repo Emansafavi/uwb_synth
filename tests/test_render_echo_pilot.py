@@ -62,6 +62,44 @@ def indexed(tmp_path):
     return data
 
 
+def test_index_alias_cannot_redirect_relative_audio(indexed, tmp_path):
+    _, DS, _ = rp._import_ddsp(rp.DEFAULT_DDSP)
+    take = indexed / "tag1_curve_001"
+    alias = tmp_path / "alias"
+    (alias / "raw").mkdir(parents=True)
+    rp.write_wav(alias / "raw/audio.wav", np.zeros(216000))
+    cache = indexed / "index.json"
+    idx = json.loads(cache.read_text())
+    entry = idx["files"][1]
+    for key in ("manifest_path", "path"):
+        link = alias / Path(entry[key]).name
+        link.symlink_to(entry[key])
+        entry[key] = str(link)
+    cache.write_text(json.dumps(idx))
+    before = cache.read_bytes()
+
+    # The unguarded loader resolves raw/audio.wav against the alias directory.
+    assert not DS(str(indexed), "val", chunk_s=4., train=False).loaded[0]["audio"].any()
+    ds = rp.indexed_dataset(DS, str(indexed), "val")
+    with wave.open(str(take / "raw/audio.wav")) as wav:
+        expected = np.frombuffer(wav.readframes(216000), "<i2") / 32768
+    np.testing.assert_array_equal(ds.loaded[0]["audio"], expected)
+    assert Path(ds.files[0]["path"]) == take / "aligned_controls.npz"
+    assert Path(ds.files[0]["manifest_path"]) == take / "alignment_manifest.json"
+    assert cache.read_bytes() == before
+
+
+@pytest.mark.parametrize("file", ["index.json", "tag1_curve_001/alignment_manifest.json"])
+def test_missing_split_rejected(indexed, file):
+    path = indexed / file
+    data = json.loads(path.read_text())
+    entry = data["files"][1] if file == "index.json" else data
+    del entry["split"]
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="split"):
+        rp.validated_index(indexed)
+
+
 @pytest.mark.parametrize("cmd", ["render", "b2"])
 @pytest.mark.parametrize("fault", ["split", "path", "channels", "bounds", "audio_sample_bounds",
                                    "frame_times_s", "profile", "width", "short", "truncated"])

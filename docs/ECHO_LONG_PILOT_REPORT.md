@@ -145,13 +145,16 @@ and keep the fixed pitch pathway in mind when comparing conditions.
 
 From the experiment worktree in Bash. Existing dataset indexes are required
 for evaluation. Use a fresh `O` for any repeat; the value shown is the recorded
-run. The two test files passed (30 tests, no skips after review fixes),
+run. The two test files passed (36 tests, no skips after review fixes),
 including whole-row shuffle, paired noise, tail length, fixed-seed repeat,
 PCM, stale index, malformed input, symlink and overwrite checks.
 
 After review, both commands cross-check the sorted tag-1 take directories,
 index entries, channel order, splits and frame counts before using the trainer
-loader. Each take must have zero-based 100 Hz timestamps (1 µs tolerance),
+loader. The loader receives canonical manifest and NPZ paths in memory so
+an index alias cannot redirect relative audio. Variant generation rejects
+linked manifests and NPZs. Both tools require explicit train/val splits.
+Each take must have zero-based 100 Hz timestamps (1 µs tolerance),
 matching manifest and NPZ bounds `[0, 480 × frames]`, and exactly that many
 readable mono 48 kHz PCM16 samples. These are structural checks, not evidence
 of timing accuracy or unchanged file contents since training. Both existing
