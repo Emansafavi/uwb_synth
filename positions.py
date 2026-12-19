@@ -303,6 +303,24 @@ def demo_ranges(room, index):
     return ranges
 
 
+def scenario_ranges(room, scenario, index, total_ticks):
+    """Replay ordered scenario samples across the declared session duration."""
+    ranges = {}
+    for tag in room.tags:
+        samples = scenario["tags"][f"tag_{tag}"]
+        position = index * (len(samples) - 1) / max(total_ticks - 1, 1)
+        lower = min(int(position), len(samples) - 1)
+        upper = min(lower + 1, len(samples) - 1)
+        fraction = position - lower
+        x = samples[lower]["x"] * (1 - fraction) + samples[upper]["x"] * fraction
+        y = samples[lower]["y"] * (1 - fraction) + samples[upper]["y"] * fraction
+        for name, anchor in zip(ANCHORS, room.anchors, strict=True):
+            mm = round(1000 * math.dist((x, y, 0), anchor))
+            ranges[f"{name}-{tag}"] = dict(anchor=name, tag=tag, seq=index % 256,
+                                           raw_mm=mm, distance_m=mm / 1000, stale=False, age_s=0.0)
+    return ranges
+
+
 class Controller:
     """Translate a sequence of snapshots to individual gates and shared interactions."""
 
@@ -399,15 +417,36 @@ def main():
     parser.add_argument("--osc-port", type=int, default=57120)
     parser.add_argument("--demo", action="store_true", help="Generate two moving points.")
     parser.add_argument("--capture-dir", type=Path, help="Record tick evidence and OSC datagrams.")
+    parser.add_argument("--scenario", type=Path, help="Replay ordered JSON tag trajectories.")
+    parser.add_argument("--ticks", type=int, help="Stop after this many controller ticks.")
     args = parser.parse_args()
     room = Room(json.loads(args.room.read_text()))
+    if args.demo and args.scenario:
+        parser.error("--demo and --scenario are mutually exclusive")
+    if args.ticks is not None and args.ticks <= 0:
+        parser.error("--ticks must be positive")
+    scenario = None
+    if args.scenario:
+        scenario = json.loads(args.scenario.read_text())
+        if not isinstance(scenario.get("duration_seconds"), (int, float)) or scenario["duration_seconds"] <= 0:
+            raise ValueError("Scenario duration_seconds must be positive")
+        for tag in room.tags:
+            samples = scenario["tags"][f"tag_{tag}"]
+            if not isinstance(samples, list) or not samples:
+                raise ValueError(f"Scenario tag_{tag} has no points")
+            for point in samples:
+                if not all(isinstance(point.get(axis), (int, float)) and math.isfinite(point[axis])
+                           for axis in ("x", "y")):
+                    raise ValueError(f"Scenario tag_{tag} has an invalid point")
+        if args.ticks is None:
+            args.ticks = round(scenario["duration_seconds"] / PERIOD_S)
     controller = Controller(room)
     destination = ("127.0.0.1", args.osc_port)
     report_at = 0.0
     index = 0
     print(f"Sending {'demo' if args.demo else 'tracked'} controls to {destination}", flush=True)
 
-    with (Capture(args.capture_dir, room.config, args.demo) as capture,
+    with (Capture(args.capture_dir, room.config, args.demo or scenario is not None) as capture,
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender):
         def send(packet):
             """Submit one datagram to the configured localhost OSC port."""
@@ -416,7 +455,9 @@ def main():
         while True:
             started = time.monotonic()
             receiver_error = None
-            if args.demo:
+            if scenario is not None:
+                ranges = scenario_ranges(room, scenario, index, args.ticks)
+            elif args.demo:
                 ranges = demo_ranges(room, index)
             else:
                 try:
@@ -429,8 +470,8 @@ def main():
             monotonic_ns, unix_ns = time.monotonic_ns(), time.time_ns()
             tick = monotonic_ns / 1e9
             tracking = controller.tick(
-                ranges, index, index * PERIOD_S if args.demo else tick, monotonic_ns,
-                unix_ns, send, capture.record_tick, 0.0 if args.demo else tick - started,
+                ranges, index, index * PERIOD_S if (args.demo or scenario is not None) else tick, monotonic_ns,
+                unix_ns, send, capture.record_tick, 0.0 if (args.demo or scenario is not None) else tick - started,
                 receiver_error,
             )
             if tick >= report_at:
@@ -442,6 +483,8 @@ def main():
                 print(" | ".join(labels), flush=True)
                 report_at = tick + 1
             index += 1
+            if args.ticks is not None and index >= args.ticks:
+                break
             time.sleep(max(0.0, started + PERIOD_S - time.monotonic()))
 
 

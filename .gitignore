@@ -230,3 +230,6 @@ __marimo__/
 
 # Runtime logs from the all-engines launcher
 /logs/
+
+# Test files and directories (should not be shared)
+/test_suite/
