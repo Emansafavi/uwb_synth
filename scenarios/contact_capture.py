@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from datetime import datetime, timezone
 import hashlib
 import html
 import json
@@ -19,6 +20,8 @@ from positions import Room
 from scenarios.contact_export import LATENCY, PERIOD, RATE, export
 from scenarios.contact_paths import departure_walk, fixtures, replay, walks
 from scenarios.contact_review import movement_page, publish
+from scenarios.study_walks import disturbed_plans
+from scenarios.study_report import summarize_take, publish_study
 
 ROOT = Path(__file__).resolve().parents[1]
 POST = 4
@@ -42,7 +45,14 @@ SOURCES = (
     "sounds/eclipse.scd",
     "scenarios/contact_review.py",
     "scenarios/contact_review.html",
+    "scenarios/study_walks.py",
+    "scenarios/study_report.py",
+    "scenarios/study_index.html",
 )
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 def write(path, data):
@@ -230,7 +240,13 @@ def diagnostics(audio, start, end, fires):
 def take(out, room, source, version, review=False, checks_only=False, audition_only=False):
     path = out.resolve()
     path.mkdir(parents=True)
+    started = utc()
     metadata = provenance(path)
+    metadata.update(
+        started_utc=started,
+        scenario_name=source.get("scenario_name", "Gesture G"),
+        clock="Offline simulation. UTC dates describe rendering. Control seconds are take-relative.",
+    )
     write(path / "scenario.json", source)
     if not review and not math.isclose(
         source["duration_seconds"] * 20, round(source["duration_seconds"] * 20)
@@ -238,11 +254,17 @@ def take(out, room, source, version, review=False, checks_only=False, audition_o
         raise ValueError("duration must span whole 20 Hz ticks")
     ticks = list(audition(room, source) if review else decode(room, replay(room, source)))
     tail = 30 if review else POST
+    if source.get("study"):
+        for tick in ticks:
+            # Offline ticks have no packet send time on a wall clock.
+            tick["unix_ns"] = None
+            tick["render_session_utc"] = started
+            tick["target_sample"] = tick["sequence"] * PERIOD
     fires = score(path, ticks, version, tail)
     if len(fires) != source.get("expected_gongs", 1) or (review and fires != [248]):
         raise ValueError(f"unexpected SC departures {fires}")
     if not review and not audition_only:
-        movement_page(path, ticks, source, version, room, checks_only)
+        movement_page(path, ticks, source, version, room, checks_only, started)
     audio, first, end = render(path, tail, len(ticks))
     metrics = diagnostics(audio, first, end, fires)
     if checks_only:
@@ -283,11 +305,14 @@ def take(out, room, source, version, review=False, checks_only=False, audition_o
             metadata["validation"] = export(
                 path, end, source["expected_gongs"], split=source["split"]
             )
+    if source.get("study"):
+        metadata["motion"] = summarize_take(path, source, ticks, metadata, room)
+    metadata["finished_utc"] = utc()
     write(path / "manifest.json", metadata)
     return metadata
 
 
-def batch(out, room, plans, version):
+def batch(out, room, plans, version, study=False):
     """Group whole trajectories before rendering. Keep the loader root homogeneous."""
     if not plans:
         raise ValueError("empty batch")
@@ -306,11 +331,18 @@ def batch(out, room, plans, version):
             if grouped.setdefault(key, split) != split:
                 raise ValueError("trajectory crosses splits")
     out.mkdir(parents=True)
+    if study:
+        probes = out.with_name(out.name + "_instrumentation")
+        probes.mkdir()
     records, links = [], []
     for i, plan in enumerate(plans, 1):
         name = f"contact{version}_curve_{i:03}"
         folder = out / "raw" / name
         record = take(folder, room, plan, version)
+        if study:
+            # Probe WAV includes a sequence counter above full scale. Keep it
+            # outside the listening and training package on the render machine.
+            (folder / "graph.wav").rename(probes / f"{name}.wav")
         shutil.copytree(folder / "paired", out / "ddsp" / name)
         records.append(dict(take=name, **record))
         write(out / "manifest.json", records)
@@ -318,7 +350,10 @@ def batch(out, room, plans, version):
         links.append(
             f'<p><a href="raw/{name}/index.html">{label}</a> · {plan["split"]} · {record["gongs"]} releases</p>'
         )
-        print(name, record["validation"])
+        print(record["finished_utc"], name, record["validation"], flush=True)
+    if study:
+        publish_study(out, records, utc())
+        return
     (out / "index.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Contact walks</title>'
         "<style>body{background:#101818;color:#f5efd9;font:20px/2 system-ui;margin:9vw}a{color:#8bdfc9}</style>"
@@ -330,7 +365,7 @@ def batch(out, room, plans, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", required=True, choices=["contact"])
-    parser.add_argument("--gong", choices=list("JABCD"), default="J")
+    parser.add_argument("--gong", choices=list("JABCD"), default="D")
     parser.add_argument("--out", type=Path, required=True)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
@@ -340,6 +375,9 @@ def main():
     group.add_argument(
         "--rehearsal", action="store_true", help="three engineering takes, one per split"
     )
+    group.add_argument(
+        "--study", action="store_true", help="30 frozen D takes with simulated tag clocks"
+    )
     group.add_argument("--batch", type=Path, help="directory of labelled JSON scenarios")
     group.add_argument(
         "--check", action="store_true", help="tracker and audio regression, no paired export"
@@ -348,6 +386,11 @@ def main():
     group.add_argument("--scenario", type=Path, help="labelled JSON for one take")
     args = parser.parse_args()
     room = Room(json.loads((ROOT / "room.json").read_text()))
+    if args.study:
+        if args.gong != "D":
+            parser.error("The frozen study uses instrument D")
+        batch(args.out, room, list(disturbed_plans(room)), "D", study=True)
+        return
     if args.review or args.departure_review:
         reference = args.review or args.departure_review
         source = json.loads(reference.read_text())

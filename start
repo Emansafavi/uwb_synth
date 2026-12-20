@@ -43,8 +43,8 @@ OSC_PORT=57120; CAPTURE_DIR=""; SPLIT_AUDIO=false; TAG_IDS="$(python3 -c 'import
 DEMO=false
 if [[ "${1:-}" == demo ]]; then DEMO=true; fi
 
-# Gong variants are opt-in. The original J remains the contact default.
-SC_GONG="${UWB_CONTACT_GONG:-J}"
+# The frozen contact instrument uses D. Older audition variants remain selectable.
+SC_GONG="${UWB_CONTACT_GONG:-D}"
 case "$SC_GONG" in J|A|B|C|D) ;; *) echo "Choose UWB_CONTACT_GONG=J, A, B, C or D"; exit 1 ;; esac
 
 # Verbose mode prompts for network, serial, calibration, capture, and audio values.

@@ -316,6 +316,10 @@ def validate_scenario(room, scenario):
     timebase = scenario.get("timebase", "ordered")
     if timebase not in ("ordered", "seconds"):
         raise ValueError("Scenario timebase must be ordered or seconds")
+    for clock in scenario.get("disturbance", {}).get("observations_ms", {}).values():
+        if (timebase != "seconds" or not clock or not all(finite(t) for t in clock)
+                or clock[0] > 0 or any(a >= b for a,b in zip(clock,clock[1:]))):
+            raise ValueError("Anchor clocks must increase from an initial observation at or before zero")
     for tag in room.tags:
         samples = scenario["tags"].get(f"tag_{tag}")
         if not isinstance(samples, list) or not samples:
@@ -340,33 +344,47 @@ def scenario_ranges(room, scenario, index, total_ticks):
         rng = random.Random((scenario["seed"] << 32) + index)
     for tag in room.tags:
         samples = scenario["tags"][f"tag_{tag}"]
-        if scenario.get("timebase") == "seconds":
-            now = index * PERIOD_S
-            right = bisect_right(samples, now, key=lambda point: point["t"])
-            lower, upper = max(0, right - 1), min(right, len(samples) - 1)
-            start = samples[lower]["t"]
-            fraction = (now - start) / (samples[upper]["t"] - start) if upper != lower else 0
-        else:
-            position = index * (len(samples) - 1) / max(total_ticks - 1, 1)
-            lower = min(int(position), len(samples) - 1)
-            upper = min(lower + 1, len(samples) - 1)
-            fraction = position - lower
-        x = samples[lower]["x"] * (1 - fraction) + samples[upper]["x"] * fraction
-        y = samples[lower]["y"] * (1 - fraction) + samples[upper]["y"] * fraction
-        for name, anchor in zip(ANCHORS, room.anchors, strict=True):
+        for channel, (name, anchor) in enumerate(zip(ANCHORS, room.anchors, strict=True)):
+            key = f"{name}-{tag}"
+            clock = disturbance.get("observations_ms", {}).get(key)
+            measurement = index
+            age = 0.0
+            offset_ticks = index
+            if clock:
+                # The HTTP snapshot can repeat an asynchronous range. Reuse its
+                # sequence, noise and position until that anchor actually refreshes.
+                now_ms = round(index * PERIOD_S * 1000)
+                measurement = bisect_right(clock, now_ms) - 1
+                age = (now_ms - clock[measurement]) / 1000
+                offset_ticks = max(0, clock[measurement] / (PERIOD_S * 1000))
+                rng = random.Random((scenario["seed"] << 48) + (tag << 32)
+                                    + (channel << 24) + measurement)
+            if scenario.get("timebase") == "seconds":
+                now = offset_ticks * PERIOD_S
+                right = bisect_right(samples, now, key=lambda point: point["t"])
+                lower, upper = max(0, right - 1), min(right, len(samples) - 1)
+                start = samples[lower]["t"]
+                fraction = (now - start) / (samples[upper]["t"] - start) if upper != lower else 0
+            else:
+                position = index * (len(samples) - 1) / max(total_ticks - 1, 1)
+                lower = min(int(position), len(samples) - 1)
+                upper = min(lower + 1, len(samples) - 1)
+                fraction = position - lower
+            x = samples[lower]["x"] * (1 - fraction) + samples[upper]["x"] * fraction
+            y = samples[lower]["y"] * (1 - fraction) + samples[upper]["y"] * fraction
             mm = round(1000 * math.dist((x, y, 0), anchor))
             if sigma:
                 mm = max(1, round(mm + rng.gauss(0, sigma)))
             # A brief change in one anchor range persists across several polls.
             for target, sensor, first, length, offset in disturbance.get("bursts_mm", []):
-                if target == tag and name == sensor and first <= index < first + length:
-                    phase = (index - first + 1) / (length + 1)
+                if target == tag and name == sensor and first <= offset_ticks < first + length:
+                    phase = (offset_ticks - first + 1) / (length + 1)
                     mm = max(1, mm + round(offset * math.sin(math.pi * phase)))
             if any(tag == target and first <= index < stop
                    for target, first, stop in disturbance.get("missing_ticks", [])):
                 continue
-            ranges[f"{name}-{tag}"] = dict(anchor=name, tag=tag, seq=index % 256,
-                                           raw_mm=mm, distance_m=mm / 1000, stale=False, age_s=0.0)
+            ranges[key] = dict(anchor=name, tag=tag, seq=measurement % 256,
+                               raw_mm=mm, distance_m=mm / 1000, stale=False, age_s=age)
     return ranges
 
 

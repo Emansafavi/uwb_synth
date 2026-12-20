@@ -178,6 +178,10 @@ def walks(room):
 def departure_walk(room):
     """Repeat the return rehearsal with intermittent, asymmetric range error."""
     plan = next(p for p in walks(room) if p["scenario_name"] == "return")
+    return add_bursts(room, plan)
+
+
+def add_bursts(room, plan):
     rng = random.Random(plan["seed"])
     bursts = []
     # In the diagnostic the second tag had a much larger upper range-step

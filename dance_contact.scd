@@ -8,7 +8,7 @@ ease = { |x| var z = x.clip(0, 1); z.squared * (3 - (2 * z)) };
 
 // Live and offline select exactly the same gong. Edit its file and re-evaluate.
 gong = (thisProcess.nowExecutingPath.dirname +/+ "sounds" +/+ switch(
-    ~danceGongChoice ? "J",
+    ~danceGongChoice ? "D",
     "J", { "original.scd" },
     "A", { "bloom.scd" },
     "B", { "bronze.scd" },

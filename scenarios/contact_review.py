@@ -147,7 +147,7 @@ def tracked_frames(ticks, ids):
     return frames
 
 
-def movement_page(folder, ticks, source, version, room, silent):
+def movement_page(folder, ticks, source, version, room, silent, started=None):
     frames = tracked_frames(ticks, room.tags)
     events = [t["sequence"] / 20 for t in ticks if t["gong"]]
     detail = (
@@ -157,7 +157,9 @@ def movement_page(folder, ticks, source, version, room, silent):
     )
     data = dict(
         frames=frames,
-        plan=source.get("waypoints", []),
+        plan=[[round(x,2) for x in mark] for mark in source.get("waypoints", [])],
+        rendered=started,
+        study=source.get("study"),
         ids=room.tags,
         version=version,
         events=events,

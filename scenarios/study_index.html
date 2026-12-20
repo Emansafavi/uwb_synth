@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Contact D · Movement library</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #101818;
+      color: #f5efd9;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+      margin: 0 auto;
+      width: min(94%, 1200px);
+      padding: 4vh 0;
+    }
+    header,
+    nav,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    small,
+    header {
+      font:
+        13px/1.6 ui-monospace,
+        monospace;
+      letter-spacing: 0.08em;
+      color: #83dfc6;
+    }
+    h1 {
+      font:
+        normal clamp(40px, 6vw, 74px)/1.1 Georgia,
+        serif;
+      letter-spacing: -0.03em;
+      margin: 28px 0 15px;
+    }
+    p,
+    footer {
+      color: #c3d4ca;
+    }
+    select {
+      font: inherit;
+      border: 1px solid #53675c;
+      border-radius: 6px;
+      padding: 8px 14px;
+      background: #1a2828;
+      color: inherit;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+      gap: 16px;
+      margin: 20px auto;
+    }
+    a {
+      color: #ffc480;
+    }
+    main a {
+      border: 1px solid #32443e;
+      padding: 16px;
+      background: #152120;
+      text-decoration: none;
+      border-radius: 10px;
+    }
+    main a:hover,
+    main a:focus-visible {
+      border-color: #ffc480;
+    }
+    b {
+      display: block;
+      color: #f5efd9;
+      font-size: 19px;
+      margin: 4px 0;
+    }
+    svg {
+      display: block;
+      margin: 10px 0;
+      width: 100%;
+      background-size: 12.5% 16.66667%;
+      background-image:
+        linear-gradient(#2c3c39 1px, transparent 1px),
+        linear-gradient(90deg, #2c3c39 1px, transparent 1px);
+    }
+    section {
+      border-block: 1px solid #32443e;
+      margin: 20px 0;
+      padding: 16px 0;
+    }
+    main span {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+  <header>
+    <span>UWB &nbsp; / &nbsp; CONTACT D &nbsp; / &nbsp; SIMULATION</span><span>STAMP</span>
+  </header>
+  <h1>Two people in motion</h1>
+  <p>30 walks · 10 minutes · RELEASES departures · 8 × 6 m room</p>
+  <p>
+    Select a path to hear its 20-second shared target or the full room mix with four seconds of decay.
+    Each square is one metre. <span style="color: #73e2c3">● Tag 0</span> &nbsp;
+    <span style="color: #ffc480">● Tag 1</span>
+  </p>
+  <section>
+    <nav>
+      <div>
+        <select id="split" aria-label="Split">
+          <option value="">All splits</option>
+          <option value="train">Training</option>
+          <option value="val">Validation</option>
+          <option value="test">Held out</option>
+        </select>
+        <select id="count" aria-label="Departures">
+          <option value="">All departures</option>
+          <option value="0">No release</option>
+          <option value="1">One release</option>
+          <option value="2">Two releases</option>
+        </select>
+      </div>
+      <output id="found">30 recordings</output><a href="movement_stats.csv">Movement statistics</a>
+    </nav>
+  </section>
+  <main><!--CARDS--></main>
+  <footer>
+    <a href="events.csv">Event times</a><a href="manifest.json">Manifest</a
+    ><a href="summary.json">Batch summary</a>
+  </footer>
+  <script>
+    function filter() {
+      let n = 0;
+      for (const a of document.querySelectorAll("main a")) {
+        a.hidden = ["split", "count"].some((id) => {
+          const v = document.getElementById(id).value;
+          return v && v !== a.dataset[id];
+        });
+        if (!a.hidden) n++;
+      }
+      document.getElementById("found").textContent = n + (n === 1 ? " recording" : " recordings");
+    }
+    document.querySelectorAll("select").forEach((s) => (s.onchange = filter));
+    filter();
+  </script>
+</html>

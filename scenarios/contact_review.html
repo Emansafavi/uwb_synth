@@ -171,6 +171,7 @@
     <header>
       <span>UWB &nbsp; / &nbsp; Contact duet</span><span>8 × 6 m &nbsp; · &nbsp; 20 Hz</span>
     </header>
+    <a id="back" href="../../index.html" hidden>← All recordings</a>
     <h1 id="title">The sound of separation</h1>
     <nav>
       <div id="versions"></div>
@@ -233,6 +234,11 @@
     const review = !!data.samples,
       rows = data.samples || data.frames,
       duration = review ? 20 : data.duration;
+    if (data.study) {
+      $("back").hidden = false;
+      $("guide").querySelector("p").textContent =
+        "Start at the first floor marks and walk smoothly through the turning points in time. Coordinates are metres from anchor A, with y increasing toward anchor C. The dots show the resulting filtered tag estimates.";
+    }
     const walk = data.second;
     const guide = walk || data;
     if (guide.plan?.length) {
@@ -415,6 +421,9 @@
           : data.silent
             ? "Tracked positions from the controller. A missing pair cancels the trigger."
             : "48 kHz mono target · 100 Hz controls. The room preview includes the two individual voices.";
+      if (data.rendered)
+        $("details").textContent +=
+          " Rendered " + data.rendered.replace("+00:00", " UTC").replace("T", " ") + ".";
       $("error").textContent = "";
       seek(time);
       play(on);
@@ -493,7 +502,11 @@
                   : time < 12.4
                     ? "First outward reading"
                     : "Release and departure"
-          : labels[version];
+          : idx === 0
+            ? "Acquiring tags"
+            : row.distance < 0
+              ? "Tracking gap"
+              : labels[version];
       $("dist").textContent = row.distance >= 0 ? row.distance.toFixed(2) + " m" : "—";
       for (let i = 0; i <= 8; i++)
         line(
