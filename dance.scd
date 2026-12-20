@@ -11,6 +11,9 @@ var capturePath = ~danceCapturePath;
 var gui = ~danceGUI ? true;
 var server = Server.default;
 var setup;
+var contact = if(~danceContact == true, {
+    (thisProcess.nowExecutingPath.dirname +/+ "dance_contact.scd").load
+});
 
 // Validate settings before replacing the current graph or allocating audio resources.
 if(~dancePreparing == true, { Error("Patch setup is already in progress").throw });
@@ -34,7 +37,7 @@ if(server.serverRunning.not, {
 
 // Install the definitions, source graph, OSC responders, writer and panel after boot.
 setup = {
-    var routes, voices, buses, sourceGroup, mixer, window, watchdog;
+    var contactFrame, routes, voices, buses, sourceGroup, mixer, window, watchdog;
     var labels, tagText, pairText, lastSeen, names;
     var strike, addSlider, liveBus, live, valid, stop, stopCapture;
     var buffer, recorder, markers, markerReply, captureReady = false, syncDef, opened;
@@ -129,6 +132,7 @@ setup = {
     }).add;
 
     // Sources execute before the mixer and recorder. Each voice owns one live flag.
+    contact !? { contact[\defs].do(_.add) };
     server.sync;
     buses = Array.fill(3, { Bus.audio(server, 2) });
     liveBus = Bus.control(server, 2);
@@ -138,6 +142,7 @@ setup = {
         Synth.tail(sourceGroup, \danceZoneVoice, [\out, buses[1].index, \liveOut, liveBus.index + 1,
             \root, 261.63, \pan, 0.15])
     ];
+    contact !? { contactFrame = contact[\attach].(sourceGroup, buses[2]) };
     mixer = Synth.after(sourceGroup, \danceMixer, [
         \bus0, buses[0].index, \bus1, buses[1].index, \pairBus, buses[2].index
     ]);
@@ -162,6 +167,7 @@ setup = {
             if(tag.notNil and: { msg[1].isInteger } and: { msg.copyRange(2, 8).every(valid) }, {
                 lastSeen[tag] = Main.elapsedTime;
                 live[tag] = msg[8] > 0;
+                if(live[tag].not, { contactFrame !? { contactFrame.value(-1) } });
                 weights = msg.copyRange(4, 7);
                 voices[tag].set(\reed, weights[0], \pad, weights[1],
                     \pulse, weights[2], \glass, weights[3], \active, msg[8], \t_seen, 1);
@@ -187,9 +193,17 @@ setup = {
     OSCdef(\dancePair, { |msg, time, addr|
         if((addr.ip == "127.0.0.1") and: { msg.size == 3 }
             and: { [0, 1, 2].includes(msg[1]) } and: { valid.value(msg[2]) }, {
+            contactFrame !? {
+                var ready = live.every(_ == true) and: {
+                    lastSeen.every { |t| (Main.elapsedTime - t) < 0.20 }
+                };
+                contactFrame.value(if(ready, msg[2], -1));
+            };
             pairText = if(msg[2] >= 0, {
                 "Pair   % m   %".format(msg[2].round(0.01), ["Far", "Bell", "Gong"][msg[1]])
             }, { "Pair   waiting for both tags" });
+        }, {
+            if(addr.ip == "127.0.0.1", { contactFrame !? { contactFrame.value(-1) } });
         });
     }, '/uwb/pair');
 
@@ -197,7 +211,7 @@ setup = {
     OSCdef(\danceStrike, { |msg, time, addr|
         if((addr.ip == "127.0.0.1") and: { msg.size == 2 } and: { [1, 2].includes(msg[1]) }
             and: { live.every(_ == true) } and: { lastSeen.every { |t| (Main.elapsedTime - t) < 1 } }, {
-            strike.value(msg[1]);
+            if(contact.isNil, { strike.value(msg[1]) });
         });
     }, '/uwb/strike');
 
@@ -306,8 +320,10 @@ setup = {
         addSlider.value("Bell / gong", 1, 0.55, { |ui| mixer.set(\proximity, ui.value); });
         addSlider.value("Brightness", 1, 0.5, { |ui| voices.do { |voice| voice.set(\brightness, ui.value); }; });
         addSlider.value("Space", 0.8, 0.3, { |ui| voices.do { |voice| voice.set(\space, ui.value); }; });
-        Button(window, 102@28).states_([["Test bell"]]).action_({ strike.value(1, 1); });
-        Button(window, 102@28).states_([["Test gong"]]).action_({ strike.value(2, 1); });
+        if(contact.isNil, {
+            Button(window, 102@28).states_([["Test bell"]]).action_({ strike.value(1, 1); });
+            Button(window, 102@28).states_([["Test gong"]]).action_({ strike.value(2, 1); });
+        });
         Button(window, 102@28).states_([["Stop sound"]]).action_({ window.close; });
         if(recorder.notNil, {
             Button(window, 144@28).states_([["Finalize WAV"]]).action_({ stopCapture.value });

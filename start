@@ -125,11 +125,13 @@ if [[ -n "$CAPTURE_DIR" ]]; then
     SC_CAPTURE="\"$ROOT/$CAPTURE_DIR/stems.wav\""
     [[ "$CAPTURE_DIR" = /* ]] && SC_CAPTURE="\"$CAPTURE_DIR/stems.wav\""
 fi
+SC_CONTACT=false; [[ "${UWB_CONTACT_DUET:-0}" == 1 ]] && SC_CONTACT=true
 SC_SPLIT=false; [[ "$SPLIT_AUDIO" == true ]] && SC_SPLIT=true
 cat > "$LOG_DIR/audio.scd" <<EOF_SC
 (
 Server.default.options.numOutputBusChannels = if($SC_SPLIT, 6, 2);
 ~danceGUI = false;
+~danceContact = $SC_CONTACT;
 ~danceSplit = $SC_SPLIT;
 ~danceTagIDs = [$SC_TAG_IDS];
 ~danceCapturePath = $SC_CAPTURE;
