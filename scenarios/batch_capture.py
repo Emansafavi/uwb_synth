@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unattended scenario and six-channel patch capture."""
+"""Legacy realtime capture. Use python -m scenarios.contact_capture for the contact duet."""
 import argparse
 import datetime as dt
 import json
@@ -32,9 +32,10 @@ def validate(path, expected):
     try:
         ticks = [json.loads(x) for x in (path/'ticks.jsonl').read_text().splitlines()]
         if len(ticks) != expected: errors.append(f'{len(ticks)} ticks, expected {expected}')
-        if any(set(t['tracking']) != {'0','1'} or t.get('receiver_error') or t.get('send_error') for t in ticks):
+        tags = {str(tag) for tag in json.loads((ROOT/'room.json').read_text()).get('tag_ids',[0,1])}
+        if any(set(t['tracking']) != tags or t.get('receiver_error') or t.get('send_error') for t in ticks):
             errors.append('missing tag or controller error')
-        if any(t['tracking'][tag]['state'] != 'tracked' for t in ticks[1:] for tag in ('0','1')):
+        if any(t['tracking'][tag]['state'] != 'tracked' for t in ticks[1:] for tag in tags):
             errors.append('untracked tag after initial acquisition')
     except Exception as exc: errors.append(f'ticks: {exc}'); ticks = []
     audio = {}
@@ -65,12 +66,15 @@ def validate(path, expected):
 
 def capture_one(scenario_path, path):
     scenario = json.loads(scenario_path.read_text())
+    tag_ids = json.loads((ROOT/"room.json").read_text()).get("tag_ids", [0, 1])
+    if len(tag_ids) != 2 or not all(type(tag) is int for tag in tag_ids):
+        raise ValueError("invalid tag IDs")
     expected = round(scenario['duration_seconds']/PERIOD_S)
     path.mkdir()
     scd = path/'headless.scd'
     scd.write_text('''(
 Server.default = Server(\\batchCapture, NetAddr("127.0.0.1", 57910));
-~danceGUI = false; ~danceSplit = true; ~danceTagIDs = [0, 1];
+~danceGUI = false; ~danceSplit = true; ~danceContact = false; ~danceTagIDs = ''' + json.dumps(tag_ids) + ''';
 ~danceCapturePath = "''' + str(path/'stems.wav') + '''";
 "''' + str(ROOT/'dance.scd') + '''".load;
 OSCdef(\\batchStop, { ~danceStopCapture.value; SystemClock.sched(3, { Server.default.quit; 0.exit; nil }); }, '/batch/stop');
@@ -78,13 +82,13 @@ SystemClock.sched(45, { ~danceStopCapture.value; SystemClock.sched(3, { Server.d
 )
 ''')
     record = dict(scenario_file=str(scenario_path), scenario_name=scenario['scenario_name'],
-                  duration_s=scenario['duration_seconds'], tag_ids=[0,1],
+                  duration_s=scenario['duration_seconds'], tag_ids=tag_ids,
                   family=scenario.get('family'), variant=scenario.get('variant'),
                   seed=scenario.get('seed'), trajectory_sha256=scenario.get('trajectory_sha256'),
-                  replay='file-order interpolation across declared duration; source timestamps ignored',
+                  replay=scenario.get('timebase', 'ordered'),
                   started_utc=dt.datetime.now(dt.timezone.utc).isoformat(),
                   git_head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
-                  git_dirty=True, source_points={k:len(v) for k,v in scenario['tags'].items()})
+                  git_dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT)), source_points={k:len(v) for k,v in scenario['tags'].items()})
     sc_log = (path/'sclang.log').open('w'); ctl_log = (path/'controller.log').open('w')
     sc = None
     try:
@@ -128,6 +132,8 @@ def main():
     parser.add_argument('--generate-unique',action='store_true',
                         help='Generate 30 distinct 20-second interaction paths in this archive')
     args=parser.parse_args()
+    if os.getenv("UWB_CONTACT_DUET")=="1":
+        parser.error("Use python -m scenarios.contact_capture --mode contact for this sound")
     if args.generate_unique and args.scenario:
         parser.error('--scenario and --generate-unique cannot be combined')
     archive=ROOT/'recordings'/('simulation_batch_'+stamp())

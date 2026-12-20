@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Contact duet · Listening room</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101818;
+      color: #f5efd9;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+      --gold: #ffcc84;
+      --mint: #8bdfc9;
+    }
+    main {
+      width: min(980px, 94%);
+      margin: 4vh auto 7vh;
+    }
+    header,
+    nav,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    small,
+    footer,
+    summary,
+    p {
+      color: #b4c7c1;
+    }
+    header,
+    output,
+    small,
+    .time {
+      font:
+        13px/1.5 ui-monospace,
+        monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    header {
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+      color: var(--mint);
+    }
+    h1 {
+      font:
+        normal clamp(36px, 6vw, 64px)/1.07 Georgia,
+        serif;
+      margin: 16px 0 24px;
+      letter-spacing: -0.03em;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      border: 1px solid #435350;
+      background: #192625;
+      border-radius: 9px;
+      padding: 10px 16px;
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--mint);
+    }
+    button[aria-pressed="true"],
+    #play {
+      background: var(--gold);
+      color: #161e1c;
+      border-color: transparent;
+    }
+    nav div {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    section {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 26px;
+      margin: 20px 0;
+      align-items: center;
+      border-block: 1px solid #364746;
+      padding: 18px 0;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      border-radius: 9px;
+      background: #152120;
+    }
+    h2 {
+      font:
+        normal 30px Georgia,
+        serif;
+      margin: 8px 0;
+    }
+    #dist {
+      color: var(--gold);
+      font:
+        32px ui-monospace,
+        monospace;
+    }
+    #progress {
+      flex: 1;
+      min-width: 120px;
+      accent-color: var(--mint);
+    }
+    #cues {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin: 15px 0;
+    }
+    #cues button {
+      font-size: 14px;
+      padding: 7px 10px;
+    }
+    #play {
+      min-width: 88px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    footer {
+      margin-top: 22px;
+      font-size: 14px;
+    }
+    a {
+      color: var(--mint);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 700px) {
+      section {
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      main {
+        margin-top: 18px;
+      }
+      button,
+      select {
+        padding: 9px;
+        font-size: 14px;
+      }
+      #dist {
+        font-size: 24px;
+      }
+      h2 {
+        font-size: 24px;
+      }
+      p {
+        margin: 5px 0;
+      }
+      canvas {
+        max-height: 36vh;
+        object-fit: contain;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <span>UWB &nbsp; / &nbsp; Contact duet</span><span>8 × 6 m &nbsp; · &nbsp; 20 Hz</span>
+    </header>
+    <h1 id="title">The sound of separation</h1>
+    <nav>
+      <div id="versions"></div>
+      <select id="mix" aria-label="Listening path"></select>
+    </nav>
+    <section>
+      <canvas
+        id="room"
+        width="800"
+        height="600"
+        aria-label="Overhead room view with both paths"
+      ></canvas>
+      <div>
+        <small id="phase"></small>
+        <h2 id="name"></h2>
+        <div id="dist"></div>
+        <p id="note"></p>
+        <small id="legend"
+          ><span style="color: #8bdfc9">● First tag</span> &nbsp;
+          <span style="color: #ffcc84">● Second tag</span><br />One grid square is one metre.</small
+        >
+      </div>
+    </section>
+    <div class="line">
+      <button id="play">Play</button
+      ><input
+        id="progress"
+        type="range"
+        min="0"
+        max="24"
+        step="0.01"
+        value="0"
+        aria-label="Seek"
+      /><output id="clock"></output>
+    </div>
+    <div id="cues"></div>
+    <details id="guide" hidden>
+      <summary>Walk this path in the room</summary>
+      <p>
+        Mark coordinates in metres from anchor A at (0, 0). Walk toward anchor C to increase y. Move
+        smoothly between marks, coming to rest at each time. Repeated coordinates mean hold still.
+        Simulated noise and outages are excluded from these instructions.
+      </p>
+      <table style="width: 100%; text-align: left">
+        <thead>
+          <tr id="heading"></tr>
+        </thead>
+        <tbody id="marks"></tbody>
+      </table>
+    </details>
+    <footer>
+      <span id="details"></span> &nbsp; <a id="download" download>Save WAV</a>
+      <p id="error" role="alert"></p>
+    </footer>
+  </main>
+  <script>
+    const data = TRACE_DATA;
+    const $ = (id) => document.getElementById(id),
+      ctx = $("room").getContext("2d");
+    const review = !!data.samples,
+      rows = data.samples || data.frames,
+      duration = review ? 20 : data.duration;
+    if (data.plan?.length) {
+      $("guide").hidden = false;
+      for (const title of ["Time", ...data.ids.map((i) => "Tag " + i + " (x, y)")]) {
+        const th = document.createElement("th");
+        th.textContent = title;
+        $("heading").append(th);
+      }
+      for (const [t, x, y, u, v] of data.plan) {
+        const tr = $("marks").insertRow();
+        for (const label of [t + " s", x + ", " + y, u + ", " + v]) tr.insertCell().textContent = label;
+      }
+    }
+    const labels = { J: "J · Original", A: "A · Slow bloom", B: "B · Bronze", I: "I · Reference" };
+    let version = review ? "J" : data.version,
+      mode = review ? "shared" : "target",
+      player,
+      running = false,
+      time = 0,
+      total = 0,
+      wall = 0;
+    const notes = {
+      J: "C♯m7 bed, accelerating E4 and the original tuned plate. Listen for the handover from bell to gong.",
+      A: "A rounded C♯1 and C♯2 swell. Split, inharmonic modes drift into focus over several seconds.",
+      B: "A brief bend in the upper modes gives the mallet a clearer edge. The low C♯ stays fixed.",
+      I: "Approved stereo gong sketch. Compare its width and the way the high modes emerge.",
+    };
+    const options = review
+      ? {
+          shared: "Shared stem",
+          room: "Room mix",
+          phones: "First headphones",
+          solo: "Gong only · 30 s",
+          pre: "Before limiter",
+        }
+      : data.silent
+        ? { silent: "Movement only" }
+        : { target: "DDSP target", preview: "Room + 4 s tail" };
+    for (const [v, label] of Object.entries(options)) $("mix").add(new Option(label, v));
+    if (!review) {
+      $("title").textContent = data.title;
+      mode = Object.keys(options)[0];
+    }
+    function button(parent, label, fn) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = fn;
+      $(parent).append(b);
+      return b;
+    }
+    function seek(t) {
+      time = Math.max(0, Math.min(t, total));
+      wall = performance.now() - time * 1000;
+      if (player) player.currentTime = time;
+      draw();
+    }
+    function play(on) {
+      if (on && time >= total - 0.005) seek(0);
+      running = on;
+      $("play").textContent = on ? "Pause" : "Play";
+      wall = performance.now() - time * 1000;
+      if (player) {
+        const a = player;
+        if (on)
+          a.play().catch((e) => {
+            if (player === a) {
+              $("error").textContent = e.message;
+              play(false);
+            }
+          });
+        else a.pause();
+      }
+    }
+    function change(v, m) {
+      const on = running,
+        switching = (mode === "solo") !== (m === "solo");
+      if (player) {
+        player.pause();
+        player.onended = null;
+      }
+      time = switching ? (m === "solo" ? 0 : 11.5) : time;
+      version = v === "I" && m !== "solo" ? "J" : v;
+      mode = m;
+      total = m === "solo" ? 30 : duration + (review || m === "preview" ? 4 : 0);
+      if (time >= total) time = 0;
+      $("progress").max = total;
+      $("versions").replaceChildren();
+      $("cues").replaceChildren();
+      if (review)
+        for (const k of m === "solo" ? "JABI" : "JAB") {
+          const b = button("versions", labels[k], () => change(k, m));
+          b.setAttribute("aria-pressed", k === version);
+        }
+      const cues =
+        m === "solo"
+          ? [
+              [0, "Strike · 0.65"],
+              [3, "Bloom"],
+              [10, "Sustain"],
+              [21, "Decay"],
+            ]
+          : review
+            ? [
+                [0, "Start"],
+                [4.8, "Approach"],
+                [7.1, "Steady E4"],
+                [11.5, "Release · 12.40"],
+                [16, "Departure"],
+                [20, "Post-roll"],
+              ]
+            : [
+                [0, "Start"],
+                ...data.events.map((s) => [s - 0.8, "Release · " + s.toFixed(2)]),
+                ...(m === "preview" ? [[duration, "Post-roll"]] : []),
+              ];
+      for (const [t, label] of cues)
+        button("cues", label, () => {
+          seek(t);
+          play(true);
+        });
+      const src = review
+        ? version + "-" + m + ".wav"
+        : m === "preview"
+          ? "preview.wav"
+          : "paired/audio.wav";
+      player = data.silent ? null : new Audio(src);
+      $("download").href = src;
+      $("download").hidden = !player;
+      if (player) {
+        player.onended = () => {
+          time = total;
+          play(false);
+          draw();
+        };
+        player.onerror = () => {
+          if (player?.error) $("error").textContent = "Keep the WAV files beside this page.";
+        };
+      }
+      $("note").textContent = review ? notes[version] : data.note;
+      $("details").textContent = review
+        ? "SuperCollider 3.13 · 48 kHz · −20 dBFS RMS over the first " +
+          (m === "solo"
+            ? "10 s. I is the stereo sketch."
+            : "20 s. Switch versions at the same time position. The final second fades.")
+        : data.silent
+          ? "Tracked positions from the controller. A missing pair cancels the trigger."
+          : "48 kHz mono target · 100 Hz controls. The room preview includes the two individual voices.";
+      $("error").textContent = "";
+      seek(time);
+      play(on);
+    }
+    function line(points, color, width = 2) {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      let move = true;
+      for (const p of points) {
+        if (!p) {
+          move = true;
+          continue;
+        }
+        ctx[move ? "moveTo" : "lineTo"](p[0], p[1]);
+        move = false;
+      }
+      ctx.stroke();
+    }
+    function dot(x, y, r, c) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = c;
+      ctx.fill();
+    }
+    function draw() {
+      $("progress").value = time;
+      $("clock").textContent = time.toFixed(2) + " / " + Number(total.toFixed(2)) + " s";
+      ctx.clearRect(0, 0, 800, 600);
+      const solo = mode === "solo",
+        tail = time >= duration && total > duration;
+      if (solo || tail) {
+        $("phase").textContent = solo ? "ISOLATED GONG" : "POST-ROLL  /  CONTROLS OFF";
+        $("name").textContent = solo ? labels[version] : "Resonance only";
+        $("dist").textContent = Math.max(0, total - time).toFixed(1) + " s left";
+        for (let i = 0; i < 8; i++) {
+          ctx.beginPath();
+          ctx.arc(400, 300, 40 + ((time * 25 + 32 * i) % 256), 0, Math.PI * 2);
+          ctx.strokeStyle = "#ffcc8466";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        $("legend").hidden = true;
+        return;
+      }
+      $("legend").hidden = false;
+      const idx = Math.min(rows.length - 1, Math.floor(time * 20)),
+        row = rows[idx];
+      $("phase").textContent = review ? "GESTURE G   /   20 SECONDS" : data.phase;
+      $("name").textContent = review
+        ? time < 6.45
+          ? "Approach"
+          : time < 7.1
+            ? "Close zone"
+            : time < 7.81
+              ? "Steady E4"
+              : time < 12.35
+                ? "Moving together"
+                : time < 12.4
+                  ? "First outward reading"
+                  : "Release and departure"
+        : labels[version];
+      $("dist").textContent = row.distance >= 0 ? row.distance.toFixed(2) + " m" : "Pair unavailable";
+      for (let i = 0; i <= 8; i++)
+        line(
+          [
+            [i * 100, 0],
+            [i * 100, 600],
+          ],
+          "#344645",
+        );
+      for (let i = 0; i <= 6; i++)
+        line(
+          [
+            [0, i * 100],
+            [800, i * 100],
+          ],
+          "#344645",
+        );
+      const points = [];
+      for (const tag of ["a", "b"]) {
+        const color = tag === "a" ? "#8bdfc9" : "#ffcc84";
+        const path = rows.map((r) =>
+          r[tag + "x"] == null ? null : [100 * r[tag + "x"], 600 - 100 * r[tag + "y"]],
+        );
+        line(path, color + "55", 4);
+        line(path.slice(0, idx + 1), color, 6);
+        points.push(path[idx]);
+        if (path[idx]) dot(...path[idx], tag === "a" ? 23 : 15, color);
+      }
+      if (row.distance >= 0) line(points, "#fff4d5aa", 2);
+    }
+    $("mix").onchange = (e) => change(version, e.target.value);
+    $("progress").oninput = (e) => seek(+e.target.value);
+    $("play").onclick = () => play(!running);
+    change(version, mode);
+    function frame() {
+      if (running) {
+        time = player ? player.currentTime : Math.min(total, (performance.now() - wall) / 1000);
+        if (time >= total) play(false);
+        draw();
+      }
+      requestAnimationFrame(frame);
+    }
+    frame();
+  </script>
+</html>

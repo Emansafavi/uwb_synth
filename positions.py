@@ -8,10 +8,12 @@ to the same pipeline. Each tick can record its evidence and exact wire bytes.
 import argparse
 import json
 import math
+import random
 import socket
 import struct
 import sys
 import time
+from bisect import bisect_right
 from http.client import HTTPException
 from pathlib import Path
 from urllib.request import urlopen
@@ -303,19 +305,61 @@ def demo_ranges(room, index):
     return ranges
 
 
+def validate_scenario(room, scenario):
+    """Check trajectories once before replay. Legacy timestamps are ignored."""
+    def finite(value):
+        return type(value) in (float, int) and math.isfinite(value)
+
+    duration = scenario.get("duration_seconds")
+    if not finite(duration) or duration <= 0:
+        raise ValueError("Scenario duration_seconds must be finite and positive")
+    timebase = scenario.get("timebase", "ordered")
+    if timebase not in ("ordered", "seconds"):
+        raise ValueError("Scenario timebase must be ordered or seconds")
+    for tag in room.tags:
+        samples = scenario["tags"].get(f"tag_{tag}")
+        if not isinstance(samples, list) or not samples:
+            raise ValueError(f"Scenario tag_{tag} has no points")
+        previous = -1
+        for point in samples:
+            if not isinstance(point, dict) or not all(finite(point.get(k)) for k in ("x", "y")):
+                raise ValueError(f"Scenario tag_{tag} has an invalid point")
+            if timebase == "seconds":
+                t = point.get("t")
+                if not finite(t) or not 0 <= t <= duration or t <= previous:
+                    raise ValueError(f"Scenario tag_{tag} requires increasing t in [0, duration_seconds]")
+                previous = t
+
+
 def scenario_ranges(room, scenario, index, total_ticks):
-    """Replay ordered scenario samples across the declared session duration."""
+    """Interpolate ordered samples or seconds, holding the endpoints outside sample times."""
     ranges = {}
+    disturbance = scenario.get("disturbance", {})
+    sigma = disturbance.get("sigma_mm", 0)
+    if sigma:
+        rng = random.Random((scenario["seed"] << 32) + index)
     for tag in room.tags:
         samples = scenario["tags"][f"tag_{tag}"]
-        position = index * (len(samples) - 1) / max(total_ticks - 1, 1)
-        lower = min(int(position), len(samples) - 1)
-        upper = min(lower + 1, len(samples) - 1)
-        fraction = position - lower
+        if scenario.get("timebase") == "seconds":
+            now = index * PERIOD_S
+            right = bisect_right(samples, now, key=lambda point: point["t"])
+            lower, upper = max(0, right - 1), min(right, len(samples) - 1)
+            start = samples[lower]["t"]
+            fraction = (now - start) / (samples[upper]["t"] - start) if upper != lower else 0
+        else:
+            position = index * (len(samples) - 1) / max(total_ticks - 1, 1)
+            lower = min(int(position), len(samples) - 1)
+            upper = min(lower + 1, len(samples) - 1)
+            fraction = position - lower
         x = samples[lower]["x"] * (1 - fraction) + samples[upper]["x"] * fraction
         y = samples[lower]["y"] * (1 - fraction) + samples[upper]["y"] * fraction
         for name, anchor in zip(ANCHORS, room.anchors, strict=True):
             mm = round(1000 * math.dist((x, y, 0), anchor))
+            if sigma:
+                mm = max(1, round(mm + rng.gauss(0, sigma)))
+            if any(tag == target and first <= index < stop
+                   for target, first, stop in disturbance.get("missing_ticks", [])):
+                continue
             ranges[f"{name}-{tag}"] = dict(anchor=name, tag=tag, seq=index % 256,
                                            raw_mm=mm, distance_m=mm / 1000, stale=False, age_s=0.0)
     return ranges
@@ -428,16 +472,7 @@ def main():
     scenario = None
     if args.scenario:
         scenario = json.loads(args.scenario.read_text())
-        if not isinstance(scenario.get("duration_seconds"), (int, float)) or scenario["duration_seconds"] <= 0:
-            raise ValueError("Scenario duration_seconds must be positive")
-        for tag in room.tags:
-            samples = scenario["tags"][f"tag_{tag}"]
-            if not isinstance(samples, list) or not samples:
-                raise ValueError(f"Scenario tag_{tag} has no points")
-            for point in samples:
-                if not all(isinstance(point.get(axis), (int, float)) and math.isfinite(point[axis])
-                           for axis in ("x", "y")):
-                    raise ValueError(f"Scenario tag_{tag} has an invalid point")
+        validate_scenario(room, scenario)
         if args.ticks is None:
             args.ticks = round(scenario["duration_seconds"] / PERIOD_S)
     controller = Controller(room)

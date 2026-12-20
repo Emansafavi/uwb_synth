@@ -39,9 +39,13 @@ BOB_HOST="bob@100.89.211.121"; BOB_DEVICE="/dev/serial/by-id/usb-Hiker_sudio_Vir
 BOB_SLOT=1; BOB_BIAS=250
 ALICE_HOST="alice@100.70.46.44"; ALICE_DEVICE="/dev/serial/by-id/usb-Hiker_sudio_Virtual_COM_Port_6D8D137A5486Port-if00"
 ALICE_SLOT=0; ALICE_BIAS=250
-OSC_PORT=57120; CAPTURE_DIR=""; SPLIT_AUDIO=false; TAG_IDS="0 1"
+OSC_PORT=57120; CAPTURE_DIR=""; SPLIT_AUDIO=false; TAG_IDS="$(python3 -c 'import json; print(*json.load(open("room.json")).get("tag_ids", [0,1]))')"
 DEMO=false
 if [[ "${1:-}" == demo ]]; then DEMO=true; fi
+
+# Gong variants are opt-in. The original J remains the contact default.
+SC_GONG="${UWB_CONTACT_GONG:-J}"
+case "$SC_GONG" in J|A|B) ;; *) echo "Choose UWB_CONTACT_GONG=J, A or B"; exit 1 ;; esac
 
 # Verbose mode prompts for network, serial, calibration, capture, and audio values.
 if [[ "${1:-}" == "verbose" ]]; then
@@ -60,7 +64,7 @@ if [[ "${1:-}" == "verbose" ]]; then
     read -r -p "OSC port [57120]: " v; OSC_PORT="${v:-$OSC_PORT}"
     read -r -p "Capture directory (blank disables): " CAPTURE_DIR
     read -r -p "Six-channel headphones? [y/N]: " v; [[ "$v" =~ ^[Yy]$ ]] && SPLIT_AUDIO=true
-    read -r -p "Tag IDs in headphone order [0 1]: " v; TAG_IDS="${v:-$TAG_IDS}"
+    read -r -p "Tag IDs in headphone order [$TAG_IDS]: " v; TAG_IDS="${v:-$TAG_IDS}"
 fi
 
 # Check local software and anchor availability before starting services.
@@ -132,6 +136,7 @@ cat > "$LOG_DIR/audio.scd" <<EOF_SC
 Server.default.options.numOutputBusChannels = if($SC_SPLIT, 6, 2);
 ~danceGUI = false;
 ~danceContact = $SC_CONTACT;
+~danceGongChoice = "$SC_GONG";
 ~danceSplit = $SC_SPLIT;
 ~danceTagIDs = [$SC_TAG_IDS];
 ~danceCapturePath = $SC_CAPTURE;
