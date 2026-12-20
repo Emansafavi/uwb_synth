@@ -233,21 +233,29 @@
     const review = !!data.samples,
       rows = data.samples || data.frames,
       duration = review ? 20 : data.duration;
-    if (data.plan?.length) {
+    const walk = data.second;
+    const guide = walk || data;
+    if (guide.plan?.length) {
       $("guide").hidden = false;
-      for (const title of ["Time", ...data.ids.map((i) => "Tag " + i + " (x, y)")]) {
+      for (const title of ["Time", ...guide.ids.map((i) => "Tag " + i + " (x, y)")]) {
         const th = document.createElement("th");
         th.textContent = title;
         $("heading").append(th);
       }
-      for (const [t, x, y, u, v] of data.plan) {
+      for (const [t, x, y, u, v] of guide.plan) {
         const tr = $("marks").insertRow();
         for (const label of [t + " s", x + ", " + y, u + ", " + v]) tr.insertCell().textContent = label;
       }
     }
     const labels = { J: "J · Original", A: "A · Slow bloom", B: "B · Bronze", I: "I · Reference" };
-    let version = review ? "J" : data.version,
-      mode = review ? "shared" : "target",
+    if (walk) {
+      $("title").textContent = "The moment of departure";
+      labels.B = "B · Bronze reference";
+    }
+    labels.C = "C · Chord gong";
+    labels.D = "D · Kick + cymbal";
+    let version = walk ? "C" : review ? "J" : data.version,
+      mode = walk ? "walk" : review ? "shared" : "target",
       player,
       running = false,
       time = 0,
@@ -257,19 +265,30 @@
       J: "C♯m7 bed, accelerating E4 and the original tuned plate. Listen for the handover from bell to gong.",
       A: "A rounded C♯1 and C♯2 swell. Split, inharmonic modes drift into focus over several seconds.",
       B: "A brief bend in the upper modes gives the mallet a clearer edge. The low C♯ stays fixed.",
+      C: "A fast low C♯ opens into E, G♯ and B. The overtones slowly drift apart as the chord fades over 12 seconds.",
+      D: "A pitched sub kick and dark cymbal strike together. The kick drops away first, leaving a 9-second tail.",
       I: "Approved stereo gong sketch. Compare its width and the way the high modes emerge.",
     };
-    const options = review
+    const options = walk
       ? {
-          shared: "Shared stem",
-          room: "Room mix",
-          phones: "First headphones",
-          solo: "Gong only · 30 s",
-          pre: "Before limiter",
+          walk: "Return · Shared stem",
+          walkroom: "Return · Room mix",
+          shared: "Gesture G · Shared stem",
+          room: "Gesture G · Room mix",
+          phones: "Gesture G · First headphones",
+          solo: "Isolated strike",
         }
-      : data.silent
-        ? { silent: "Movement only" }
-        : { target: "DDSP target", preview: "Room + 4 s tail" };
+      : review
+        ? {
+            shared: "Shared stem",
+            room: "Room mix",
+            phones: "First headphones",
+            solo: "Gong only · 30 s",
+            pre: "Before limiter",
+          }
+        : data.silent
+          ? { silent: "Movement only" }
+          : { target: "DDSP target", preview: "Room + 4 s tail" };
     for (const [v, label] of Object.entries(options)) $("mix").add(new Option(label, v));
     if (!review) {
       $("title").textContent = data.title;
@@ -305,6 +324,7 @@
         else a.pause();
       }
     }
+    const isWalk = (m) => m === "walk" || m === "walkroom";
     function change(v, m) {
       const on = running,
         switching = (mode === "solo") !== (m === "solo");
@@ -312,16 +332,18 @@
         player.pause();
         player.onended = null;
       }
-      time = switching ? (m === "solo" ? 0 : 11.5) : time;
+      if (switching) time = m === "solo" ? 0 : isWalk(m) ? walk.events[0] - 0.8 : 11.5;
+      else if (isWalk(m) !== isWalk(mode)) time = 0;
+      if (walk) $("guide").hidden = !isWalk(m);
       version = v === "I" && m !== "solo" ? "J" : v;
       mode = m;
-      total = m === "solo" ? 30 : duration + (review || m === "preview" ? 4 : 0);
+      total = m === "solo" ? { C: 13, D: 10 }[v] || 30 : duration + (review || m === "preview" ? 4 : 0);
       if (time >= total) time = 0;
       $("progress").max = total;
       $("versions").replaceChildren();
       $("cues").replaceChildren();
       if (review)
-        for (const k of m === "solo" ? "JABI" : "JAB") {
+        for (const k of walk ? "BCD" : m === "solo" ? "JABI" : "JAB") {
           const b = button("versions", labels[k], () => change(k, m));
           b.setAttribute("aria-pressed", k === version);
         }
@@ -330,23 +352,30 @@
           ? [
               [0, "Strike · 0.65"],
               [3, "Bloom"],
-              [10, "Sustain"],
-              [21, "Decay"],
+              [Math.min(total - 4, 10), "Decay"],
+              ...(total > 21 ? [[21, "Late tail"]] : []),
             ]
-          : review
+          : isWalk(m)
             ? [
                 [0, "Start"],
-                [4.8, "Approach"],
-                [7.1, "Steady E4"],
-                [11.5, "Release · 12.40"],
-                [16, "Departure"],
+                ...walk.events.map((t, i) => [t - 0.8, "Release " + (i + 1) + " · " + t.toFixed(2)]),
+                [7.3, "Tracking gap"],
                 [20, "Post-roll"],
               ]
-            : [
-                [0, "Start"],
-                ...data.events.map((s) => [s - 0.8, "Release · " + s.toFixed(2)]),
-                ...(m === "preview" ? [[duration, "Post-roll"]] : []),
-              ];
+            : review
+              ? [
+                  [0, "Start"],
+                  [4.8, "Approach"],
+                  [7.1, "Steady E4"],
+                  [11.5, "Release · 12.40"],
+                  [16, "Departure"],
+                  [20, "Post-roll"],
+                ]
+              : [
+                  [0, "Start"],
+                  ...data.events.map((s) => [s - 0.8, "Release · " + s.toFixed(2)]),
+                  ...(m === "preview" ? [[duration, "Post-roll"]] : []),
+                ];
       for (const [t, label] of cues)
         button("cues", label, () => {
           seek(t);
@@ -371,14 +400,21 @@
         };
       }
       $("note").textContent = review ? notes[version] : data.note;
-      $("details").textContent = review
-        ? "SuperCollider 3.13 · 48 kHz · −20 dBFS RMS over the first " +
-          (m === "solo"
-            ? "10 s. I is the stereo sketch."
-            : "20 s. Switch versions at the same time position. The final second fades.")
-        : data.silent
-          ? "Tracked positions from the controller. A missing pair cancels the trigger."
-          : "48 kHz mono target · 100 Hz controls. The room preview includes the two individual voices.";
+      $("details").textContent = walk
+        ? m === "solo"
+          ? "Strike at 0.65 s. The full decay plays for each version. Matched over the first 5 s."
+          : (isWalk(m)
+              ? "Two departures with uneven tracking and a 0.30 s gap. "
+              : "One departure after a steady E4 hold. ") +
+            "20 s of motion + 4 s of decay. Switch sounds in place or replay a release."
+        : review
+          ? "SuperCollider 3.13 · 48 kHz · −20 dBFS RMS over the first " +
+            (m === "solo"
+              ? "10 s. I is the stereo sketch."
+              : "20 s. Switch versions at the same time position. The final second fades.")
+          : data.silent
+            ? "Tracked positions from the controller. A missing pair cancels the trigger."
+            : "48 kHz mono target · 100 Hz controls. The room preview includes the two individual voices.";
       $("error").textContent = "";
       seek(time);
       play(on);
@@ -425,23 +461,40 @@
         return;
       }
       $("legend").hidden = false;
-      const idx = Math.min(rows.length - 1, Math.floor(time * 20)),
-        row = rows[idx];
-      $("phase").textContent = review ? "GESTURE G   /   20 SECONDS" : data.phase;
-      $("name").textContent = review
-        ? time < 6.45
-          ? "Approach"
-          : time < 7.1
-            ? "Close zone"
-            : time < 7.81
-              ? "Steady E4"
-              : time < 12.35
-                ? "Moving together"
-                : time < 12.4
-                  ? "First outward reading"
-                  : "Release and departure"
-        : labels[version];
-      $("dist").textContent = row.distance >= 0 ? row.distance.toFixed(2) + " m" : "Pair unavailable";
+      const pathRows = isWalk(mode) ? walk.frames : rows;
+      const idx = Math.min(pathRows.length - 1, Math.floor(time * 20)),
+        row = pathRows[idx];
+      $("phase").textContent = isWalk(mode)
+        ? "RETURN  /  FILTERED TAGS"
+        : review
+          ? "GESTURE G   /   20 SECONDS"
+          : data.phase;
+      $("name").textContent = isWalk(mode)
+        ? time < 0.05
+          ? "Acquiring tags"
+          : row.distance < 0
+            ? "Tracking gap"
+            : time < walk.events[0]
+              ? "First approach"
+              : time < 9
+                ? "First departure"
+                : time < walk.events[1]
+                  ? "Return"
+                  : "Second departure"
+        : review
+          ? time < 6.45
+            ? "Approach"
+            : time < 7.1
+              ? "Close zone"
+              : time < 7.81
+                ? "Steady E4"
+                : time < 12.35
+                  ? "Moving together"
+                  : time < 12.4
+                    ? "First outward reading"
+                    : "Release and departure"
+          : labels[version];
+      $("dist").textContent = row.distance >= 0 ? row.distance.toFixed(2) + " m" : "—";
       for (let i = 0; i <= 8; i++)
         line(
           [
@@ -461,7 +514,7 @@
       const points = [];
       for (const tag of ["a", "b"]) {
         const color = tag === "a" ? "#8bdfc9" : "#ffcc84";
-        const path = rows.map((r) =>
+        const path = pathRows.map((r) =>
           r[tag + "x"] == null ? null : [100 * r[tag + "x"], 600 - 100 * r[tag + "y"]],
         );
         line(path, color + "55", 4);

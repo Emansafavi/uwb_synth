@@ -357,6 +357,11 @@ def scenario_ranges(room, scenario, index, total_ticks):
             mm = round(1000 * math.dist((x, y, 0), anchor))
             if sigma:
                 mm = max(1, round(mm + rng.gauss(0, sigma)))
+            # A brief change in one anchor range persists across several polls.
+            for target, sensor, first, length, offset in disturbance.get("bursts_mm", []):
+                if target == tag and name == sensor and first <= index < first + length:
+                    phase = (index - first + 1) / (length + 1)
+                    mm = max(1, mm + round(offset * math.sin(math.pi * phase)))
             if any(tag == target and first <= index < stop
                    for target, first, stop in disturbance.get("missing_ticks", [])):
                 continue

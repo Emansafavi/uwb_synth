@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from positions import PERIOD_S, Room, scenario_ranges, validate_scenario
-from scenarios.contact_paths import fixtures, replay, walks
+from scenarios.contact_paths import departure_walk, fixtures, replay, walks
 
 
 class Paths(unittest.TestCase):
@@ -94,3 +94,31 @@ class Paths(unittest.TestCase):
         for family in (plan["family"], "duplicate"):
             with self.assertRaisesRegex(ValueError, "crosses splits"):
                 batch(None, self.room, [plan, dict(plan, split="test", family=family)], "J")
+
+    def test_return_range_bursts_leave_planned_walk_and_loss_unchanged(self):
+        plan = departure_walk(self.room)
+        base = next(p for p in walks(self.room) if p["scenario_name"] == "return")
+        self.assertEqual(plan["tags"], base["tags"])
+        self.assertEqual(plan["disturbance"]["missing_ticks"], base["disturbance"]["missing_ticks"])
+        self.assertEqual(plan, departure_walk(self.room))
+        self.assertEqual(
+            list(replay(self.room, plan)), list(replay(self.room, json.loads(json.dumps(plan))))
+        )
+        quiet = dict(plan, disturbance=dict(plan["disturbance"], bursts_mm=[]))
+        changes = []
+        for i in range(400):
+            raw = scenario_ranges(self.room, plan, i, 400)
+            reference = scenario_ranges(self.room, quiet, i, 400)
+            for key, reading in raw.items():
+                offset = reading["raw_mm"] - reference[key]["raw_mm"]
+                if offset:
+                    self.assertTrue(
+                        any(
+                            tag == reading["tag"]
+                            and sensor == reading["anchor"]
+                            and start <= i < start + n
+                            for tag, sensor, start, n, _ in plan["disturbance"]["bursts_mm"]
+                        )
+                    )
+                    changes.append(abs(offset))
+        self.assertTrue(80 < max(changes) <= 115)

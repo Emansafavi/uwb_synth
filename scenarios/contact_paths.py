@@ -5,8 +5,9 @@ legacy /uwb/strike. Split by path family, including its disturbed variants.
 """
 
 import math
+import random
 
-from positions import PERIOD_S, Controller, scenario_ranges, validate_scenario
+from positions import ANCHORS, PERIOD_S, Controller, scenario_ranges, validate_scenario
 
 
 def fixtures(room):
@@ -172,3 +173,21 @@ def walks(room):
                 sigma_mm=24, missing_ticks=[[room.tags[1], 154, 160]] if name == "return" else []
             ),
         )
+
+
+def departure_walk(room):
+    """Repeat the return rehearsal with intermittent, asymmetric range error."""
+    plan = next(p for p in walks(room) if p["scenario_name"] == "return")
+    rng = random.Random(plan["seed"])
+    bursts = []
+    # In the diagnostic the second tag had a much larger upper range-step
+    # tail. Make its errors more pronounced, without changing either path.
+    for tag, scale in zip(room.tags, (0.55, 1.0), strict=True):
+        tick = rng.randint(8, 24)
+        while tick < 390:
+            length = rng.randint(4, 9)
+            offset = round(scale * rng.choice([-1, 1]) * rng.uniform(55, 115))
+            bursts.append([tag, rng.choice(ANCHORS), tick, length, offset])
+            tick += length + rng.randint(6, 20)
+    plan["disturbance"].update(sigma_mm=20, bursts_mm=bursts)
+    return plan

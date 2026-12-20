@@ -15,7 +15,7 @@ try {
     ~danceProbe = { |key, duck, bed, bell, pre, rate, depth|
         Out.ar(13, [key, K2A.ar(duck), bed, bell, pre, K2A.ar(rate), K2A.ar(depth)])
     };
-    ~danceGongChoice = ["J", "A", "B"][version];
+    ~danceGongChoice = version;
     contact = (root +/+ "dance_contact.scd").load;
     tracker = contact[\tracker].value;
     defs = contact[\defs] ++ voices ++ [tap];

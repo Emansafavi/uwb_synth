@@ -17,7 +17,7 @@ import soundfile as sf
 
 from positions import Room
 from scenarios.contact_export import LATENCY, PERIOD, RATE, export
-from scenarios.contact_paths import fixtures, replay, walks
+from scenarios.contact_paths import departure_walk, fixtures, replay, walks
 from scenarios.contact_review import movement_page, publish
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +38,8 @@ SOURCES = (
     "sounds/original.scd",
     "sounds/bloom.scd",
     "sounds/bronze.scd",
+    "sounds/chime.scd",
+    "sounds/eclipse.scd",
     "scenarios/contact_review.py",
     "scenarios/contact_review.html",
 )
@@ -110,7 +112,7 @@ def decode(room, ticks):
 
 def score(path, ticks, version, tail):
     controls = [[t["distance_m"], *t["voices"]] for t in ticks]
-    write(path / "controls.scd", [controls, tail, "JAB".index(version)])
+    write(path / "controls.scd", [controls, tail, version])
     env = dict(os.environ, DUET_DIR=str(path), QT_QPA_PLATFORM="offscreen")
     with (path / "controller.log").open("w") as log:
         subprocess.run(
@@ -225,7 +227,7 @@ def diagnostics(audio, start, end, fires):
     )
 
 
-def take(out, room, source, version, review=False, checks_only=False):
+def take(out, room, source, version, review=False, checks_only=False, audition_only=False):
     path = out.resolve()
     path.mkdir(parents=True)
     metadata = provenance(path)
@@ -239,7 +241,7 @@ def take(out, room, source, version, review=False, checks_only=False):
     fires = score(path, ticks, version, tail)
     if len(fires) != source.get("expected_gongs", 1) or (review and fires != [248]):
         raise ValueError(f"unexpected SC departures {fires}")
-    if not review:
+    if not review and not audition_only:
         movement_page(path, ticks, source, version, room, checks_only)
     audio, first, end = render(path, tail, len(ticks))
     metrics = diagnostics(audio, first, end, fires)
@@ -275,7 +277,12 @@ def take(out, room, source, version, review=False, checks_only=False):
     if not review:
         metadata["disturbance"] = source.get("disturbance", {})
         metadata["waypoints"] = source.get("waypoints")
-        metadata["validation"] = export(path, end, source["expected_gongs"], split=source["split"])
+        if audition_only:
+            metadata["split"] = "review"
+        else:
+            metadata["validation"] = export(
+                path, end, source["expected_gongs"], split=source["split"]
+            )
     write(path / "manifest.json", metadata)
     return metadata
 
@@ -323,9 +330,12 @@ def batch(out, room, plans, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", required=True, choices=["contact"])
-    parser.add_argument("--gong", choices=["J", "A", "B"], default="J")
+    parser.add_argument("--gong", choices=list("JABCD"), default="J")
     parser.add_argument("--out", type=Path, required=True)
     group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument(
+        "--departure-review", type=Path, help="G reference JSON for B/C/D plus noisy Return"
+    )
     group.add_argument("--review", type=Path, help="G reference JSON, J/A/B comparison only")
     group.add_argument(
         "--rehearsal", action="store_true", help="three engineering takes, one per split"
@@ -338,11 +348,20 @@ def main():
     group.add_argument("--scenario", type=Path, help="labelled JSON for one take")
     args = parser.parse_args()
     room = Room(json.loads((ROOT / "room.json").read_text()))
-    if args.review:
-        source = json.loads(args.review.read_text())
-        for version in ("J", "A", "B"):
+    if args.review or args.departure_review:
+        reference = args.review or args.departure_review
+        source = json.loads(reference.read_text())
+        versions = "BCD" if args.departure_review else "JAB"
+        for version in versions:
             print(take(args.out / version, room, source, version, review=True)["diagnostics"])
-        publish(args.out, args.review.with_name("i-isolated-csharp-gong.wav"))
+        if args.departure_review:
+            walk = departure_walk(room)
+            for version in versions:
+                result = take(
+                    args.out / "return" / version, room, walk, version, audition_only=True
+                )
+                print(version, result["gong_ticks"])
+        publish(args.out, reference.with_name("i-isolated-csharp-gong.wav"), versions)
         return
     if args.rehearsal or args.batch:
         plans = (

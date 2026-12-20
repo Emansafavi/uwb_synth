@@ -45,7 +45,7 @@ if [[ "${1:-}" == demo ]]; then DEMO=true; fi
 
 # Gong variants are opt-in. The original J remains the contact default.
 SC_GONG="${UWB_CONTACT_GONG:-J}"
-case "$SC_GONG" in J|A|B) ;; *) echo "Choose UWB_CONTACT_GONG=J, A or B"; exit 1 ;; esac
+case "$SC_GONG" in J|A|B|C|D) ;; *) echo "Choose UWB_CONTACT_GONG=J, A, B, C or D"; exit 1 ;; esac
 
 # Verbose mode prompts for network, serial, calibration, capture, and audio values.
 if [[ "${1:-}" == "verbose" ]]; then

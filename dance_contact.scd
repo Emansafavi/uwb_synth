@@ -12,7 +12,9 @@ gong = (thisProcess.nowExecutingPath.dirname +/+ "sounds" +/+ switch(
     "J", { "original.scd" },
     "A", { "bloom.scd" },
     "B", { "bronze.scd" },
-    { Error("Choose gong J, A or B").throw }
+    "C", { "chime.scd" },
+    "D", { "eclipse.scd" },
+    { Error("Choose gong J, A, B, C or D").throw }
 )).load;
 if(gong.isNil) { Error("Cannot load gong SynthDef").throw };
 
