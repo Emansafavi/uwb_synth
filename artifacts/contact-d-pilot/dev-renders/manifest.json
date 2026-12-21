@@ -1,0 +1,136 @@
+{
+  "checkpoint": "/Users/marcellolussana/worktrees/uwb-synth-contact-d-ddsp/pilot-one-epoch-4153d33/best.pt",
+  "checkpoint_sha256": "d9349b8ebfad7e6c3280139841b5df6097f5c19b9aa8030d29a216a6db54018c",
+  "workflow": "/Users/marcellolussana/worktrees/uwb-synth-contact-d-ddsp/integration/ddsp_contact_workflow/contact.py",
+  "workflow_sha256": "7d04d4a9e4ca7945551130c2e544572809b94e82194e18e24c246f5092f5f2ec",
+  "runtime": {
+    "workflow": "7d04d4a9e4ca7945551130c2e544572809b94e82194e18e24c246f5092f5f2ec",
+    "modules": {
+      "synth": "0b78dddd09a5d8b0586c7bc703c866fd5a9d7c6d241aa3c66acfcbf6eb340381",
+      "paired_data": "49cccb374a8ff5d9bda30d67bad5334541fc8fa3b608b4006637b6e1bc2949fb"
+    },
+    "batches": {
+      "UWB_D_20261220T182624Z": "f03014e703407578391007f9fe8414c5eb429e8b9887ed7b8e3c5e2f089b0f39",
+      "UWB_D2_20261221T102519Z": "4c083342ba137de572c48304c172765f99f97ed099fde808d0b00d8d69b8258b"
+    },
+    "model": {
+      "channel_names": [
+        "proximity",
+        "valid"
+      ],
+      "hidden_size": 96,
+      "oscillators": 24,
+      "bands": 65,
+      "min_centre_hz": 20,
+      "max_centre_hz": 12000,
+      "sampling_rate": 48000,
+      "block_size": 480
+    },
+    "scales": [
+      4096,
+      2048,
+      1024,
+      512,
+      256,
+      128
+    ],
+    "epochs": 1,
+    "seed": 0,
+    "device": "cpu",
+    "hardware": "arm64",
+    "python": "3.10.20",
+    "numpy": "2.2.6",
+    "torch": "2.12.1",
+    "cuda": null
+  },
+  "scipy": "1.15.3",
+  "sample_rate": 48000,
+  "samples": 960000,
+  "duration_s": 20,
+  "target_format": "mono PCM16; unchanged staged WAV",
+  "synthesized_format": "mono IEEE float32 WAV; unnormalized, unclipped",
+  "validation_seed": 2026,
+  "noise_order": [
+    "contactD_curve_019",
+    "contactD_curve_020",
+    "contactD_curve_021",
+    "contactD_curve_022",
+    "contactD_curve_023",
+    "contactD_curve_024",
+    "contactD_curve_033",
+    "contactD_curve_034",
+    "contactD_curve_037",
+    "contactD_curve_038",
+    "contactD_curve_053",
+    "contactD_curve_054"
+  ],
+  "reproducibility": "two complete validation passes, exact saved losses and identical selected float sample hashes",
+  "playback_warning": "Float peaks may exceed 1.0; lower playback gain before listening.",
+  "examples": [
+    {
+      "take": "contactD_curve_019",
+      "family": "swerve",
+      "batch": "UWB_D_20261220T182624Z",
+      "target": "contactD_curve_019_target.wav",
+      "synthesized": "contactD_curve_019_synth.wav",
+      "target_sha256": "86daed93366a2ff3046db1e4f8a342da450d7e222d29f07123e114cd2e2d2bbf",
+      "synthesized_sha256": "25e6e396c5b099e83af2b50fefa955dbe8c321056875802e4c0207629713d079",
+      "synthesized_peak": 0.10570822656154633,
+      "target_peak": 0.38427734375,
+      "validation_loss": 29.575504302978516,
+      "float_sample_sha256": "4407b914cdaf9e62ca7ed7baf82dce54f2be350aab8c4985b762f683b38c78d2"
+    },
+    {
+      "take": "contactD_curve_022",
+      "family": "two_stops",
+      "batch": "UWB_D_20261220T182624Z",
+      "target": "contactD_curve_022_target.wav",
+      "synthesized": "contactD_curve_022_synth.wav",
+      "target_sha256": "4824e4670b87c968a3aa8ab3d2730b158c77a0a41d774eb0950f789a50454c6e",
+      "synthesized_sha256": "f627580b1be06bd4ac0a09fff85e1374266053568e1cc8bba6371a0f90074a75",
+      "synthesized_peak": 0.11020336300134659,
+      "target_peak": 0.4129638671875,
+      "validation_loss": 26.455917358398438,
+      "float_sample_sha256": "8a7a9f91c2c755053ddfe05b3df80a7f45dcc1ec55c9ad3db00fefa3aac396ad"
+    },
+    {
+      "take": "contactD_curve_033",
+      "family": "entry_diagonal",
+      "batch": "UWB_D2_20261221T102519Z",
+      "target": "contactD_curve_033_target.wav",
+      "synthesized": "contactD_curve_033_synth.wav",
+      "target_sha256": "73e0b5266f3594981474a3614f5babf3e8aed58f16b4256adf62a19a5c23affd",
+      "synthesized_sha256": "1cb18bc2ed6946146712ead2109697d782d049745ea8d5cca54148aa54087439",
+      "synthesized_peak": 0.10366489738225937,
+      "target_peak": 0.280059814453125,
+      "validation_loss": 31.410076141357422,
+      "float_sample_sha256": "967fe8fc69074c6adeaad2042167abc2bde53ef50fa160d8dfa2a1fe333de84b"
+    },
+    {
+      "take": "contactD_curve_037",
+      "family": "exit_diagonal",
+      "batch": "UWB_D2_20261221T102519Z",
+      "target": "contactD_curve_037_target.wav",
+      "synthesized": "contactD_curve_037_synth.wav",
+      "target_sha256": "36a6ae332593b71ae0888e0f8f813bc4764af8171e47b8a650edcacb3ee3a1dd",
+      "synthesized_sha256": "03a9598bcb17f800e2d783433ddbbbb14e77eb3040dfc6a36d8d10d6f4a2c0cc",
+      "synthesized_peak": 0.10598893463611603,
+      "target_peak": 0.4478759765625,
+      "validation_loss": 28.54072380065918,
+      "float_sample_sha256": "758eb536b1ff063f968a27bd14022b1b3885027801f308dc87cd42091dc9bc6b"
+    },
+    {
+      "take": "contactD_curve_053",
+      "family": "repeat_diagonal",
+      "batch": "UWB_D2_20261221T102519Z",
+      "target": "contactD_curve_053_target.wav",
+      "synthesized": "contactD_curve_053_synth.wav",
+      "target_sha256": "ba94a590334bd63168cc969b0a878c70be3d061d826e7860acac4c636cdb49a4",
+      "synthesized_sha256": "d9eeecffd9fc4d4c87f9d1752667e4cc9c58b4cf705e0d0d0de6ed3d826a525e",
+      "synthesized_peak": 0.10850333422422409,
+      "target_peak": 0.424835205078125,
+      "validation_loss": 28.730588912963867,
+      "float_sample_sha256": "2aad7041e51108f49feb78a785846dc6f86ca32378a5c8563b97af625d36d6ca"
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "contract": {
+    "workflow": "7d04d4a9e4ca7945551130c2e544572809b94e82194e18e24c246f5092f5f2ec",
+    "modules": {
+      "synth": "0b78dddd09a5d8b0586c7bc703c866fd5a9d7c6d241aa3c66acfcbf6eb340381",
+      "paired_data": "49cccb374a8ff5d9bda30d67bad5334541fc8fa3b608b4006637b6e1bc2949fb"
+    },
+    "batches": {
+      "UWB_D_20261220T182624Z": "f03014e703407578391007f9fe8414c5eb429e8b9887ed7b8e3c5e2f089b0f39",
+      "UWB_D2_20261221T102519Z": "4c083342ba137de572c48304c172765f99f97ed099fde808d0b00d8d69b8258b"
+    },
+    "model": {
+      "channel_names": [
+        "proximity",
+        "valid"
+      ],
+      "hidden_size": 96,
+      "oscillators": 24,
+      "bands": 65,
+      "min_centre_hz": 20,
+      "max_centre_hz": 12000,
+      "sampling_rate": 48000,
+      "block_size": 480
+    },
+    "scales": [
+      4096,
+      2048,
+      1024,
+      512,
+      256,
+      128
+    ],
+    "epochs": 1,
+    "seed": 0,
+    "device": "cpu",
+    "hardware": "arm64",
+    "python": "3.10.20",
+    "numpy": "2.2.6",
+    "torch": "2.12.1",
+    "cuda": null
+  },
+  "passed": true,
+  "preclip": {
+    "total": 324.5427394641076,
+    "shared": 232.0541937216451,
+    "tuning": 226.88532069741854,
+    "amplitude": 0.5611898304507714,
+    "noise": 1.2558794004918064
+  },
+  "initial_loss": 32.82988739013672,
+  "per_val_take": [
+    33.54998779296875,
+    33.02888870239258,
+    35.773406982421875,
+    30.42268180847168,
+    31.245193481445312,
+    35.5794677734375,
+    35.76373291015625,
+    33.10721969604492,
+    32.738311767578125,
+    31.31893539428711,
+    32.891170501708984,
+    31.12784194946289
+  ]
+}

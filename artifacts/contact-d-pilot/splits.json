@@ -1,0 +1,290 @@
+[
+  {
+    "take": "contactD_curve_001",
+    "family": "join_and_peel",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_002",
+    "family": "join_and_peel",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_003",
+    "family": "join_and_peel",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_004",
+    "family": "lane_exchange",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_005",
+    "family": "lane_exchange",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_006",
+    "family": "lane_exchange",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_007",
+    "family": "double_back",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_008",
+    "family": "double_back",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_009",
+    "family": "double_back",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_010",
+    "family": "corner_wait",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_011",
+    "family": "corner_wait",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_012",
+    "family": "corner_wait",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_013",
+    "family": "open_orbit",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_014",
+    "family": "open_orbit",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_015",
+    "family": "open_orbit",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_016",
+    "family": "late_catch",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_017",
+    "family": "late_catch",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_018",
+    "family": "late_catch",
+    "split": "train",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_019",
+    "family": "swerve",
+    "split": "val",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_020",
+    "family": "swerve",
+    "split": "val",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_021",
+    "family": "swerve",
+    "split": "val",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_022",
+    "family": "two_stops",
+    "split": "val",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_023",
+    "family": "two_stops",
+    "split": "val",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_024",
+    "family": "two_stops",
+    "split": "val",
+    "batch": "UWB_D_20261220T182624Z"
+  },
+  {
+    "take": "contactD_curve_031",
+    "family": "entry_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_032",
+    "family": "entry_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_033",
+    "family": "entry_diagonal",
+    "split": "val",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_034",
+    "family": "entry_diagonal",
+    "split": "val",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_035",
+    "family": "exit_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_036",
+    "family": "exit_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_037",
+    "family": "exit_diagonal",
+    "split": "val",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_038",
+    "family": "exit_diagonal",
+    "split": "val",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_039",
+    "family": "loss_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_040",
+    "family": "loss_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_041",
+    "family": "loss_diagonal",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_042",
+    "family": "loss_diagonal",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_043",
+    "family": "bell_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_044",
+    "family": "bell_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_045",
+    "family": "bell_diagonal",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_046",
+    "family": "bell_diagonal",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_047",
+    "family": "dwell_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_048",
+    "family": "dwell_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_049",
+    "family": "dwell_diagonal",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_050",
+    "family": "dwell_diagonal",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_051",
+    "family": "repeat_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_052",
+    "family": "repeat_arc",
+    "split": "train",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_053",
+    "family": "repeat_diagonal",
+    "split": "val",
+    "batch": "UWB_D2_20261221T102519Z"
+  },
+  {
+    "take": "contactD_curve_054",
+    "family": "repeat_diagonal",
+    "split": "val",
+    "batch": "UWB_D2_20261221T102519Z"
+  }
+]

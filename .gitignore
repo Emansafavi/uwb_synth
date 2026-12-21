@@ -230,3 +230,11 @@ __marimo__/
 
 # Runtime logs from the all-engines launcher
 /logs/
+
+# Local recordings and earlier generated pilot results
+/.DS_Store
+/data/Marcello.zip
+/echo_long_pilot_recheck_20261217/
+
+# Graphify outputs are regenerated locally. Already tracked files remain tracked.
+/graphify-out/
