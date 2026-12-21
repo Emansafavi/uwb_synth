@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     import numpy as np
@@ -40,6 +41,19 @@ class ContactTests(unittest.TestCase):
         for change in ({"split": "train"}, {"family": "0"}, {"take": "../x"}):
             with self.assertRaises(ValueError):
                 c.select(rows[:-1] + [dict(rows[-1], **change)], 1)
+
+    def test_sealed_family_collision(self):
+        families = {}
+        rows = [{"take": f"contactD_curve_{i:03}", "family": str(i),
+                 "split": "train" if i <= 18 else "val" if i <= 24 else "test"}
+                for i in range(1, 31)]
+        c.select(rows, 1, families)
+        other = [{"take": f"contactD_curve_{i:03}", "family": str(i),
+                  "split": "val" if i in (33, 34, 37, 38, 53, 54) else "train"}
+                 for i in range(31, 55)]
+        other[0]["family"] = "25"
+        with self.assertRaisesRegex(ValueError, "family"):
+            c.select(other, 2, families)
 
     def test_reject_reuse_and_nested_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,11 +101,18 @@ class ContactTests(unittest.TestCase):
 
     def test_proof_binding(self):
         with tempfile.TemporaryDirectory() as tmp:
-            report = Path(tmp) / "proof.json"
+            report = Path(tmp).resolve() / "proof.json"
             contract = {"seed": 1}
             report.write_text(json.dumps({"contract": contract, "passed": True,
                                           "per_val_take": [1.] * 12, "initial_loss": 1.}))
             c.verify(report, contract)
+            link = report.parent / "other"
+            link.mkdir()
+            (link / "proof.json").symlink_to(report)
+            with self.assertRaises(ValueError):
+                c.verify(link / "proof.json", contract)
+            with self.assertRaises(ValueError):
+                c.verify(report, contract, [report.parent])
             with self.assertRaises(ValueError):
                 c.verify(report, {"seed": 2})
             report.write_text(json.dumps({"contract": contract, "passed": False}))
@@ -107,6 +128,8 @@ class ContactTests(unittest.TestCase):
         synth = SimpleNamespace(amp_to_impulse_response=lambda bands, size: bands.mean(-1, True),
                                 fft_convolve=lambda noise, impulse: noise * impulse)
         model = c.pilot(synth)
+        self.assertLess(float(model.centres.min()), 34.65)
+        self.assertTrue(torch.all(model.centres[1:] / model.centres[:-1] < np.exp(.48)))
         pair = torch.rand(1, 10, 2)
         with torch.no_grad():
             torch.manual_seed(42)
@@ -118,6 +141,48 @@ class ContactTests(unittest.TestCase):
             self.assertTrue(torch.equal(first[:, :2400], second[:, :2400]))
             self.assertFalse(torch.equal(first[:, 2400:], second[:, 2400:]))
 
+    def test_ablations_preserve_source(self):
+        original = np.array([[0, 0], [.2, 1], [.8, 1], [1, 1]], dtype=np.float32)
+        pair = original.copy()
+        np.testing.assert_array_equal(c.ablate(pair, "constant"),
+                                      [[0, 0], [.5, 1], [.5, 1], [.5, 1]])
+        np.testing.assert_array_equal(c.ablate(pair, "shift"), original[[2, 3, 0, 1]])
+        np.testing.assert_array_equal(pair, original)
+
+    @unittest.skipUnless(os.getenv("CONTACT_DDSP"), "requires pinned DDSP modules")
+    def test_synthetic_optimizer_checkpoint_and_rescore(self):
+        import torch
+        api = c.upstream(Path(os.environ["CONTACT_DDSP"]).resolve())
+        with tempfile.TemporaryDirectory() as tmp, torch.random.fork_rng(devices=[]):
+            out = Path(tmp)
+            torch.manual_seed(7)
+            model = c.pilot(api.synth)
+            before = model.head.weight.detach().clone()
+            pair = np.ones((2000, 2), dtype=np.float32)
+            pair[:, 0] = np.linspace(0, 1, 2000)
+            audio = np.sin(np.arange(960000) * .03).astype(np.float32) * .01
+            datasets = {"train": [dict(controls=pair, audio=audio)],
+                        "val": [dict(controls=pair[::-1].copy(), audio=audio)]}
+            contract = {"epochs": 1}
+            c.train(api, model, datasets, "cpu", out, contract)
+            self.assertFalse(torch.equal(before, model.head.weight))
+            stats = json.loads((out / "metrics.jsonl").read_text())
+            checks = json.loads((out / "diagnostics.json").read_text())
+            for name in ("best", "final"):
+                checkpoint = torch.load(out / f"{name}.pt", weights_only=True)
+                self.assertEqual(checkpoint["contract"], contract)
+                self.assertEqual(checks[name]["aligned"], stats["per_val_take"])
+                for key in ("constant", "shift"):
+                    self.assertTrue(np.isfinite(checks[name][key]).all())
+                    self.assertNotEqual(checks[name][key], checks[name]["aligned"])
+            path = out / "best.pt"
+            saved = path.read_bytes()
+            files = set(out.iterdir())
+            with patch("torch.save", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+                c.save_checkpoint({}, path)
+            self.assertEqual(path.read_bytes(), saved)
+            self.assertEqual(set(out.iterdir()), files)
+
     @unittest.skipUnless(os.getenv("CONTACT_RECORDINGS") and os.getenv("CONTACT_DDSP"),
                          "requires both frozen collections and pinned DDSP modules")
     def test_external_proof_only(self):
@@ -128,6 +193,8 @@ class ContactTests(unittest.TestCase):
                             "--ddsp", os.environ["CONTACT_DDSP"], "--out", str(out)], check=True)
             c.verify(out / "proof.json", json.loads((out / "contract.json").read_text()))
             rows = json.loads((out / "splits.json").read_text())
+            self.assertEqual([r["batch"] for r in rows],
+                             [name for name in c.BATCHES for _ in range(24)])
             self.assertEqual(sum(r["split"] == "train" for r in rows), 36)
             self.assertEqual(sum(r["split"] == "val" for r in rows), 12)
             self.assertFalse(list(out.rglob("*.pt")))

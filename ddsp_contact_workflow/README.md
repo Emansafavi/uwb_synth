@@ -16,8 +16,10 @@ export CONTACT_DDSP="$HOME/Documents/Bamberg/interactive_ddsp"
 python3 -B -m unittest discover -s tests -p test_ddsp_contact_workflow.py -v
 ```
 
-Both variables enable the temporary end-to-end proof test. Without them the
-external integration test skips. To keep evidence for independent review,
+Both variables enable the temporary end-to-end proof test. With `CONTACT_DDSP`
+set, a separate test runs one optimizer step on generated arrays, saves and
+reloads both checkpoints, checks replay and simulates a failed write. This
+test never opens a recording. To keep evidence for independent review,
 use a fresh absolute output path outside any checkout and recording tree.
 Its parent must exist. Choose the intended epoch budget before proof; one
 epoch below is an example for checking the pipeline.
@@ -47,7 +49,12 @@ and explicit authorization to train**, the separate invocation is:
 contact train --proof "$work/check/proof.json" --reviewed --out "$work/run"
 ```
 
-`--reviewed` is a human attestation. The proof file is checked for matching
+`--reviewed` is a human attestation. Pass a canonical absolute path to a
+regular `proof.json` (≤64 KiB, no symlinks or extra hard links), outside
+the supplied recordings and DDSP roots and Git checkouts. Use trusted
+local directories without concurrent writers. The checks cannot detect a
+forged report or protect against concurrent path replacement.
+The proof file is checked for matching
 script, module and collection hashes, runtime, device and budget; it is not
 an authenticated approval. Each invocation verifies inputs again and creates
 a new dataset. CUDA is unverified; set `CUBLAS_WORKSPACE_CONFIG=:4096:8`
@@ -63,7 +70,9 @@ reproducibility is not assumed.
   inventory survive selection. `take.json` lacks split. D1 train 001–018,
   val 019–024; 025–030 are excluded **before opening take files**.
   D2 val 033–034, 037–038, 053–054; remaining IDs 031–054 train.
-  Groups stay intact. D2 has related routes across splits, so validation
+  Both collections share a family-to-split registry, including D1 test
+  families from the root inventory. The registry is checked before any take
+  payload is opened. D2 has related routes across splits, so validation
   cannot demonstrate independent-performance generalization.
 * The upstream loader scans NPZ files before filtering and accepts stale
   `index.json` by folder count. It sees only a new projected root containing
@@ -89,7 +98,9 @@ decoder is used here.
 
 The custom pilot receives only `[proximity, valid]`. A 96-unit unidirectional
 GRU predicts amplitude and tuning for 24 independent continuous-phase
-sinusoids around log-spaced centres (50–12000 Hz), plus 65 noise bands.
+sinusoids around log-spaced centres (20–12000 Hz), plus 65 noise bands.
+Each centre scales by `exp(0.24 * tanh(tuning))`, giving overlapping
+ranges down to about 15.7 Hz without supplying instrument pitches.
 The upstream DSP code filters independent noise within each 480-sample
 block. No sound ID, family, time, event labels, synth state or target-derived
 features enter the model. The only objective is the sum of mean absolute
@@ -103,5 +114,28 @@ per-take validation values in `splits.json` validation order. Review every
 epoch, check finite metrics and confirm `final.pt` has the requested epoch
 and `best.pt` the lowest mean validation loss. Checkpoints contain model
 state, contract and metrics; no resume support. They require this pilot's
-`pilot(api.synth)` architecture. There is no streaming export, listening
-evaluation, or evidence yet of learned timing, decay, pitch or transfer.
+`pilot(api.synth)` architecture. Each checkpoint is written to a temporary
+file in the same directory, flushed, synced and atomically replaced.
+This protects individual files; logs and checkpoints are separate writes.
+
+### Required diagnostic review before interaction claims
+
+After optimization the workflow reloads both files into fresh models and
+requires exact replay of each saved validation score. A successful run must
+also have `diagnostics.json`. Each checkpoint has three score lists in
+validation order with identical noise draws and unchanged audio:
+
+* `aligned`: original inputs;
+* `constant`: proximity fixed at 0.5 on valid frames, zero otherwise,
+  retaining original validity;
+* `shift`: both inputs circularly shifted by 10 s together.
+
+Compare `constant - aligned` and `shift - aligned` by take and family.
+Positive differences indicate lower loss with the aligned controls.
+Inspect exceptions and small differences. The shift introduces a wrap
+boundary and constant proximity may be atypical. These are sensitivity
+checks. **Checkpoint loss alone cannot demonstrate interaction learning.**
+Before making claims, also listen to synchronized development renders and
+check predicted timing, pauses, tracking loss and decays against the
+matched D2 validation pairs. No behavioral scoring, audio export, streaming
+deployment or independent transfer validation is included.

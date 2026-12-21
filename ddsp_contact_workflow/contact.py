@@ -4,9 +4,11 @@ import hashlib
 import io
 import json
 import math
+import os
 import platform
 import random
 import sys
+import tempfile
 import types
 import wave
 from pathlib import Path
@@ -28,6 +30,7 @@ PROFILE = dict(profile="mono_48k_100hz_v1", sample_rate_hz=48000, frame_rate_hz=
                block_size_samples=480, frame_sampling_convention="frame_start_zoh",
                n_frames=2000, audio_sample_bounds=[0, 960000], audio_sample_width_bytes=2)
 MODEL = dict(channel_names=NAMES, hidden_size=96, oscillators=24, bands=65,
+             min_centre_hz=20, max_centre_hz=12000,
              sampling_rate=48000, block_size=480)
 SCALES = [4096, 2048, 1024, 512, 256, 128]
 
@@ -49,18 +52,23 @@ def checked(root, name, checks):
     return data
 
 
-def fresh(path, protected):
-    require(path.is_absolute() and path.resolve() == path, "use a canonical absolute output path")
+def external(path, protected):
+    require(path.is_absolute() and path.resolve() == path, "use a canonical absolute path")
     for root in protected:
-        require(not path.is_relative_to(root.resolve()), f"protected destination: {path}")
-    require(not any((p / ".git").exists() for p in path.parents), "output inside Git checkout")
+        require(not path.is_relative_to(root.resolve()), f"protected path: {path}")
+    require(not any((p / ".git").exists() for p in path.parents), "path inside Git checkout")
+
+
+def fresh(path, protected):
+    external(path, protected)
     path.mkdir(mode=0o700)
 
 
-def select(rows, batch):
+def select(rows, batch, families=None):
     ids = range(1, 31) if batch == 1 else range(31, 55)
     require(len(rows) == len(ids), "wrong take count")
-    families = {}
+    if families is None:
+        families = {}
     selected = []
     for i, row in zip(ids, rows):
         require(row["take"] == f"contactD_curve_{i:03}", "unexpected take/order")
@@ -135,16 +143,18 @@ def stage(parent, out):
     dest.mkdir()
     inventory = []
     families = {}
+    plans = []
     for batch, (name, sha) in enumerate(BATCHES.items(), 1):
         root = parent / name
         sums = checked(root, "SHA256SUMS", {"SHA256SUMS": sha})
         checks = {path: h for h, path in (line.split(None, 1) for line in sums.decode().splitlines())}
-        rows = select(json.loads(checked(root, "manifest.json", checks)), batch)
+        rows = select(json.loads(checked(root, "manifest.json", checks)), batch, families)
+        plans.append((root, checks, rows))
+    # Check all families (including sealed metadata) before opening any payload.
+    for root, checks, rows in plans:
         for row in rows:
-            require(families.setdefault(row["family"], row["split"]) == row["split"],
-                    "family overlap across collections")
             stage_take(root, checks, row, dest)
-            inventory.append(dict(row, batch=name))
+            inventory.append(dict(row, batch=root.name))
     write(out / "splits.json", inventory)
     return inventory
 
@@ -200,7 +210,8 @@ def pilot(synth):
             self.encoder = nn.Sequential(nn.Linear(2, hidden), nn.SiLU())
             self.gru = nn.GRU(hidden, hidden, batch_first=True)
             self.head = nn.Linear(hidden, 2 * count + bands)
-            self.register_buffer("centres", torch.logspace(math.log10(50), math.log10(12000), count))
+            self.register_buffer("centres", torch.logspace(
+                math.log10(MODEL["min_centre_hz"]), math.log10(MODEL["max_centre_hz"]), count))
 
         def forward(self, pair):
             features, _ = self.gru(self.encoder(pair))
@@ -239,7 +250,11 @@ def forward(api, model, item, device):
     return value
 
 
-def verify(report, contract):
+def verify(report, contract, protected=()):
+    external(report, protected)
+    require(report.name == "proof.json" and report.is_file()
+            and report.stat().st_nlink == 1 and report.stat().st_size <= 65536,
+            "expected a small regular proof.json with one link")
     proof = json.loads(report.read_text())
     scores = proof.get("per_val_take", [])
     require(proof.get("passed") is True and proof.get("contract") == contract
@@ -248,13 +263,57 @@ def verify(report, contract):
             "missing or incompatible proof")
 
 
-def validate(api, model, ds, device):
+def ablate(pair, mode):
+    if mode == "constant":
+        result = pair.copy()
+        result[:, 0] = .5 * pair[:, 1]
+        return result
+    if mode == "shift":
+        return np.roll(pair, len(pair) // 2, axis=0)
+    require(mode == "aligned", "unknown diagnostic")
+    return pair
+
+
+def validate(api, model, ds, device, mode="aligned"):
     import torch
     model.eval()
     with torch.no_grad(), torch.random.fork_rng(devices=[]):
         # Pilot draws noise on CPU even on CUDA.
         torch.random.default_generator.manual_seed(2026)
-        return [forward(api, model, ds[i], device).item() for i in range(len(ds))]
+        scores = []
+        for i in range(len(ds)):
+            item = ds[i]
+            sample = dict(item, controls=ablate(item["controls"], mode))
+            scores.append(forward(api, model, sample, device).item())
+        return scores
+
+
+def save_checkpoint(checkpoint, path):
+    import torch
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            torch.save(checkpoint, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def rescore(api, path, contract, val, device):
+    import torch
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    require(checkpoint["contract"] == contract, "checkpoint contract mismatch")
+    model = pilot(api.synth)
+    model.load_state_dict(checkpoint["model_state_dict"], strict=True)
+    model.to(device)
+    scores = {"epoch": checkpoint["epoch"]}
+    for mode in ("aligned", "constant", "shift"):
+        scores[mode] = validate(api, model, val, device, mode)
+    require(scores["aligned"] == checkpoint["per_val_take"], "checkpoint replay differs")
+    return scores
 
 
 def train(api, model, datasets, device, out, contract):
@@ -282,9 +341,13 @@ def train(api, model, datasets, device, out, contract):
                 checkpoint = dict(model_state_dict=model.state_dict(), contract=contract, **stats)
                 if val < best:
                     best = val
-                    torch.save(checkpoint, out / "best.pt")
+                    save_checkpoint(checkpoint, out / "best.pt")
                 if epoch == contract["epochs"]:
-                    torch.save(checkpoint, out / "final.pt")
+                    save_checkpoint(checkpoint, out / "final.pt")
+    write(out / "diagnostics.json", {
+        name: rescore(api, out / f"{name}.pt", contract, datasets["val"], device)
+        for name in ("best", "final")
+    })
 
 
 def main():
@@ -310,11 +373,12 @@ def main():
                     model=MODEL, scales=SCALES, epochs=args.epochs, seed=0, device=device,
                     hardware=hardware, python=platform.python_version(), numpy=np.__version__,
                     torch=str(torch.__version__), cuda=torch.version.cuda)
-    if args.mode == "train":
-        verify(args.proof, contract)
     repo, parent = args.ddsp.resolve(), args.recordings.resolve()
+    protected = [repo, parent, Path(__file__).resolve().parents[1]]
+    if args.mode == "train":
+        verify(args.proof, contract, protected)
     api = upstream(repo)
-    fresh(args.out, [repo, parent, Path(__file__).resolve().parents[1]])
+    fresh(args.out, protected)
     write(args.out / "contract.json", contract)
     inventory = stage(parent, args.out)
     datasets = load(api, args.out / "paired", inventory)
