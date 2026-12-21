@@ -1,4 +1,5 @@
 import json
+import importlib.util
 import os
 import subprocess
 import sys
@@ -125,8 +126,9 @@ class ContactTests(unittest.TestCase):
         except ImportError:
             self.skipTest("Contact pilot requires PyTorch")
         from types import SimpleNamespace
-        synth = SimpleNamespace(amp_to_impulse_response=lambda bands, size: bands.mean(-1, True),
-                                fft_convolve=lambda noise, impulse: noise * impulse)
+        synth = SimpleNamespace(fft_convolve=lambda noise, impulse: noise * impulse)
+        if os.getenv("CONTACT_DDSP"):
+            synth = c.upstream(Path(os.environ["CONTACT_DDSP"]).resolve()).synth
         model = c.pilot(synth)
         self.assertLess(float(model.centres.min()), 34.65)
         self.assertTrue(torch.all(model.centres[1:] / model.centres[:-1] < np.exp(.48)))
@@ -140,6 +142,66 @@ class ContactTests(unittest.TestCase):
             self.assertEqual(first.shape, (1, 4800))
             self.assertTrue(torch.equal(first[:, :2400], second[:, :2400]))
             self.assertFalse(torch.equal(first[:, 2400:], second[:, 2400:]))
+
+    @unittest.skipUnless(os.getenv("CONTACT_DDSP"), "requires pinned DDSP modules")
+    def test_real_fir_spectrum_and_block_edges(self):
+        import torch
+        synth = c.upstream(Path(os.environ["CONTACT_DDSP"]).resolve()).synth
+        bands = torch.zeros(1, 4, 65)
+        bands[..., :12] = 1
+        taps = c.causal_fir(bands)[0, 0]
+        self.assertEqual(taps.argmax().item(), 64)
+        response = torch.fft.rfft(taps, n=4096).abs()
+        self.assertLess(float((response[:256] - 1).abs().max()), .005)
+        self.assertLess(float(response[640:].max()), .001)
+        white = torch.zeros(1, 4, 480)
+        white[0, 0, -1] = 1
+        white[0, 2, 0] = -.7
+        filtered = c.filtered_noise(synth, bands, white)
+        expected = np.convolve(white.flatten().numpy(), taps.numpy())[:white.numel()]
+        np.testing.assert_allclose(filtered.flatten().numpy(), expected, atol=1e-6)
+        # A filter change must retain the previous block's excitation and
+        # interpolate outputs of the two filters on the same input history.
+        bands[:, 1:] = 0
+        changed = c.filtered_noise(synth, bands, white)
+        np.testing.assert_allclose(changed[0, 1].numpy(),
+                                   expected[480:960] * (1 - np.arange(480)/480), atol=1e-6)
+        self.assertLess(float(changed[:, 2:].abs().max()), 1e-6)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
+    def test_ramp_reduces_zipper_and_preserves_phase_gradient(self):
+        import torch
+        levels = torch.tensor([0., 1.] * 10 + [0.]).reshape(1, -1, 1)
+        ramp = c.ramp(levels, 480).flatten()
+        held = levels.flatten().repeat_interleave(480)
+        self.assertEqual(ramp[480], 0)
+        self.assertEqual(ramp[960], 1)
+        carrier = torch.cos(torch.arange(len(ramp)) * (2*np.pi*1000/48000))
+        def high_energy(envelope):
+            return torch.fft.rfft(carrier * envelope)[800:].abs().square().sum()
+        self.assertLess(high_energy(ramp), high_energy(held) * .01)
+        hz = torch.full((1, 3, 1), 110., requires_grad=True)
+        phase = c.oscillator_phase(hz, 480)
+        phase[0, 2, 0, 0].backward()
+        torch.testing.assert_close(hz.grad.flatten(), torch.tensor([.01, .01, 0.]))
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires torch")
+    def test_group_clipping_protects_small_heads(self):
+        import torch
+        model = c.pilot(None)
+        for param in model.parameters():
+            param.grad = torch.zeros_like(param)
+        model.head.bias.grad[0] = 500
+        model.head.bias.grad[24] = .25
+        model.head.bias.grad[48] = .5
+        model.gru.bias_ih_l0.grad[0] = 10
+        stats = c.gradient_stats(model, clip=True)
+        self.assertGreater(stats["total"], 500)
+        self.assertEqual(stats["tuning"], 500)
+        self.assertAlmostEqual(float(model.head.bias.grad[0]), 5, places=5)
+        self.assertAlmostEqual(float(model.gru.bias_ih_l0.grad[0]), 5, places=5)
+        self.assertEqual(model.head.bias.grad[24], .25)
+        self.assertEqual(model.head.bias.grad[48], .5)
 
     def test_ablations_preserve_source(self):
         original = np.array([[0, 0], [.2, 1], [.8, 1], [1, 1]], dtype=np.float32)
@@ -167,6 +229,9 @@ class ContactTests(unittest.TestCase):
             c.train(api, model, datasets, "cpu", out, contract)
             self.assertFalse(torch.equal(before, model.head.weight))
             stats = json.loads((out / "metrics.jsonl").read_text())
+            norms = json.loads((out / "gradients.jsonl").read_text())["preclip"]
+            for key in ("total", "shared", "tuning", "amplitude", "noise"):
+                self.assertGreater(norms[key], 0)
             checks = json.loads((out / "diagnostics.json").read_text())
             for name in ("best", "final"):
                 checkpoint = torch.load(out / f"{name}.pt", weights_only=True)
@@ -192,6 +257,10 @@ class ContactTests(unittest.TestCase):
                             "--recordings", os.environ["CONTACT_RECORDINGS"],
                             "--ddsp", os.environ["CONTACT_DDSP"], "--out", str(out)], check=True)
             c.verify(out / "proof.json", json.loads((out / "contract.json").read_text()))
+            norms = json.loads((out / "proof.json").read_text())["preclip"]
+            self.assertAlmostEqual(norms["total"], np.linalg.norm(
+                [norms[k] for k in ("shared", "tuning", "amplitude", "noise")]))
+            self.assertFalse((out / "gradients.jsonl").exists())
             rows = json.loads((out / "splits.json").read_text())
             self.assertEqual([r["batch"] for r in rows],
                              [name for name in c.BATCHES for _ in range(24)])

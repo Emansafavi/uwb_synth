@@ -101,14 +101,44 @@ GRU predicts amplitude and tuning for 24 independent continuous-phase
 sinusoids around log-spaced centres (20–12000 Hz), plus 65 noise bands.
 Each centre scales by `exp(0.24 * tanh(tuning))`, giving overlapping
 ranges down to about 15.7 Hz without supplying instrument pitches.
-The upstream DSP code filters independent noise within each 480-sample
-block. No sound ID, family, time, event labels, synth state or target-derived
+Oscillator phase integrates the entire frequency history. Frequency is held
+for 480 samples; amplitude ramps from the preceding prediction (initially
+zero) to the current one. A step reaches half amplitude after 5 ms and
+the requested value at the next 10 ms boundary. This causal smoothing can
+soften attacks. The target audio and control timestamps are unchanged.
+
+The pilot converts 65 real magnitudes to a contiguous 128-tap FIR by inverse
+FFT, centring and applying a periodic Hann window. Its centre delay is
+64 samples (1.33 ms). The upstream impulse helper rolls half the filter to
+the far end of a padded block, so the pilot bypasses that helper. It uses
+the pinned linear `fft_convolve` with 127 preceding white-noise samples
+(zero history at take start), discarding the history portion of the output.
+For each block it crossfades previous and current filter outputs on the same
+excitation over 10 ms. The initial block uses the first filter throughout.
+This smooths coefficient changes and adds computation and response lag.
+The low-pass spectrum and block-boundary tests check this implementation;
+arbitrary learned band shapes still have finite frequency resolution.
+
+No sound ID, family, time, event labels, synth state or target-derived
 features enter the model. The only objective is the sum of mean absolute
 magnitude and log-magnitude STFT differences at six scales, 75% overlap.
 Each pass starts from zero state at the beginning of a 20 s take.
 
 Training would shuffle 36 full takes once per epoch, batch one, seed 0,
-Adam 0.001, gradient norm limit 5. Validation uses fixed CPU noise seed
+Adam 0.001. The phase prefix sum retains its full derivative. Long sequences
+can produce large tuning gradients. `proof.json` reports the first example's
+raw gradient norms without an optimizer step. Training writes `gradients.jsonl`
+per step with epoch, zero-based training index and preclip L2 norms: total,
+shared encoder/GRU, tuning, amplitude and noise. The last three include
+the respective output weight rows and biases. Each of the four disjoint
+groups is clipped independently at 5 before Adam. This keeps a large tuning
+gradient from shrinking small amplitude and noise head gradients. It changes
+the relative gradient direction when clipping, permits a combined norm up
+to 10 and leaves the shared layers sensitive to tuning dominance. Inspect
+clipping frequency and per-head norms before extending a pilot. The synthetic
+test checks the clipping mechanics; optimization benefits are unverified.
+
+Validation uses fixed CPU noise seed
 2026 in an isolated RNG context. `metrics.jsonl` records epoch means and
 per-take validation values in `splits.json` validation order. Review every
 epoch, check finite metrics and confirm `final.pt` has the requested epoch
@@ -137,5 +167,9 @@ boundary and constant proximity may be atypical. These are sensitivity
 checks. **Checkpoint loss alone cannot demonstrate interaction learning.**
 Before making claims, also listen to synchronized development renders and
 check predicted timing, pauses, tracking loss and decays against the
-matched D2 validation pairs. No behavioral scoring, audio export, streaming
-deployment or independent transfer validation is included.
+matched D2 validation pairs. Validation synthesizes in memory and discards
+the waveforms. The workflow saves no listening renders and automates no
+behavioral scoring. A separate reviewed renderer must use the same checkpoint,
+take order and noise sequence, keep alignment and gain comparable, and check
+peak levels before playback. No listening, streaming deployment or independent
+transfer validation has been performed.

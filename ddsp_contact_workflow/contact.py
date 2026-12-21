@@ -197,6 +197,53 @@ def load(api, dest, inventory):
     return datasets
 
 
+def causal_fir(bands):
+    """Keep the two halves adjacent, with zero lag delayed to the centre tap."""
+    import torch
+    length = 2 * (bands.size(-1) - 1)
+    centred = torch.fft.irfft(bands, n=length).roll(length // 2, dims=-1)
+    return centred * torch.hann_window(length, device=bands.device, dtype=bands.dtype)
+
+
+def fraction(x, size):
+    import torch
+    return torch.arange(size, device=x.device, dtype=x.dtype) / size
+
+
+def ramp(level, size):
+    import torch
+    previous = torch.nn.functional.pad(level[:, :-1], (0, 0, 1, 0))
+    return torch.lerp(previous.unsqueeze(2), level.unsqueeze(2), fraction(level, size)[:, None])
+
+
+def filtered_noise(synth, bands, white):
+    """Overlap input blocks, then crossfade two linear FIR outputs per block."""
+    import torch
+    pad = torch.nn.functional.pad
+    taps = causal_fir(bands)
+    size, history = white.size(-1), taps.size(-1) - 1
+    stream = pad(white.flatten(1), (history, 0))
+    windows = stream.unfold(1, history + size, size).contiguous()
+    previous = torch.cat((taps[:, :1], taps[:, :-1]), dim=1)
+
+    def apply(kernel):
+        response = synth.fft_convolve(windows, pad(kernel, (0, size - 1)))
+        return response[..., history:]
+
+    return torch.lerp(apply(previous), apply(taps), fraction(white, size))
+
+
+def oscillator_phase(hz, size):
+    """Phase in cycles; retain the derivative through all earlier frequency frames."""
+    import torch
+    cycles = hz.double() * (size / MODEL["sampling_rate"])
+    # CPU scan also avoids nondeterministic CUDA floating-point cumsum.
+    prefix = cycles[:, :-1].cpu().cumsum(1).to(hz.device)
+    start = torch.nn.functional.pad(prefix, (0, 0, 1, 0))
+    return (start.remainder(1).float().unsqueeze(2)
+            + cycles.float().unsqueeze(2) * fraction(hz, size)[:, None])
+
+
 def pilot(synth):
     """Free sinusoids in overlapping log-frequency ranges plus block-filtered noise."""
     import torch
@@ -217,17 +264,10 @@ def pilot(synth):
             features, _ = self.gru(self.encoder(pair))
             tune, level, noise = self.head(features).split([count, count, bands], dim=-1)
             hz = self.centres * torch.exp(.24 * tune.tanh())
-            # Integrate at frame boundaries in float64, then synthesize within each block.
-            cycles = hz.double() * (size / MODEL["sampling_rate"])
-            # CPU scan also avoids nondeterministic CUDA floating-point cumsum.
-            prefix = cycles[:, :-1].cpu().cumsum(1).to(pair.device)
-            start = torch.nn.functional.pad(prefix, (0, 0, 1, 0))
-            offset = torch.arange(size, device=pair.device, dtype=pair.dtype) / size
-            phase = start.remainder(1).float().unsqueeze(2) + cycles.float().unsqueeze(2) * offset[:, None]
-            tones = ((phase * math.tau).sin() * (level - 5).sigmoid().unsqueeze(2)).sum(-1)
-            impulse = synth.amp_to_impulse_response((noise - 5).sigmoid(), size)
-            white = torch.rand(impulse.shape, device="cpu").to(impulse) * 2 - 1
-            return (tones + synth.fft_convolve(white, impulse)).flatten(1)
+            phase = oscillator_phase(hz, size)
+            tones = ((phase * math.tau).sin() * ramp((level - 5).sigmoid(), size)).sum(-1)
+            white = torch.rand(tones.shape, device="cpu").to(tones) * 2 - 1
+            return (tones + filtered_noise(synth, (noise - 5).sigmoid(), white)).flatten(1)
 
     return ContactPilot()
 
@@ -316,12 +356,38 @@ def rescore(api, path, contract, val, device):
     return scores
 
 
+def gradient_stats(model, gradients=None, *, clip=False):
+    """Measure raw L2 norms; optionally cap each disjoint parameter group."""
+    import torch
+    if gradients is None:
+        gradients = [p.grad for p in model.parameters()]
+    names = (name for name, _ in model.named_parameters())
+    by_name = dict(zip(names, gradients, strict=True))
+    count = MODEL["oscillators"]
+    groups = {"shared": [g for k, g in by_name.items() if not k.startswith("head.")]}
+    for i, name in enumerate(("tuning", "amplitude", "noise")):
+        rows = slice(i * count, (i + 1) * count if i < 2 else None)
+        groups[name] = [by_name[k][rows] for k in ("head.weight", "head.bias")]
+    with torch.no_grad():
+        norms = {name: math.hypot(*(g.norm().item() for g in tensors))
+                 for name, tensors in groups.items()}
+        total = math.hypot(*norms.values())
+        require(math.isfinite(total), "nonfinite gradient norm")
+        if clip:
+            for name, tensors in groups.items():
+                if norms[name] > 5:
+                    for g in tensors:
+                        g.mul_(5 / norms[name])
+    return dict(total=total, **norms)
+
+
 def train(api, model, datasets, device, out, contract):
     import torch
     optimizer = torch.optim.Adam(model.parameters(), lr=.001)
     best = math.inf
     indices = list(range(len(datasets["train"])))
-    with (out / "metrics.jsonl").open("x") as log:
+    with ((out / "metrics.jsonl").open("x") as log,
+          (out / "gradients.jsonl").open("x") as gradient_log):
         for epoch in range(1, contract["epochs"] + 1):
             random.shuffle(indices)
             model.train()
@@ -330,7 +396,9 @@ def train(api, model, datasets, device, out, contract):
                 optimizer.zero_grad(set_to_none=True)
                 value = forward(api, model, datasets["train"][i], device)
                 value.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 5., error_if_nonfinite=True)
+                norms = gradient_stats(model, clip=True)
+                print(json.dumps(dict(epoch=epoch, train_index=i, preclip=norms),
+                                 allow_nan=False), file=gradient_log, flush=True)
                 optimizer.step()
                 values.append(value.item())
             scores = validate(api, model, datasets["val"], device)
@@ -390,9 +458,10 @@ def main():
         value = forward(api, model, datasets["train"][0], device)
         gradients = torch.autograd.grad(value, tuple(model.parameters()))
         require(all(torch.isfinite(g).all().item() for g in gradients), "nonfinite gradient")
+        norms = gradient_stats(model, gradients)
         scores = validate(api, model, datasets["val"], device)
         require(scores == validate(api, model, datasets["val"], device), "validation replay differs")
-        write(args.out / "proof.json", dict(contract=contract, passed=True,
+        write(args.out / "proof.json", dict(contract=contract, passed=True, preclip=norms,
                                             initial_loss=value.item(), per_val_take=scores))
     else:
         train(api, model, datasets, device, args.out, contract)
