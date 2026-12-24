@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# ./start with the trained DDSP models: same arguments (none, demo, verbose).
+# It runs ./start itself, changing only which SuperCollider file is loaded, so
+# the two launchers cannot drift apart. See DANCE_DDSP.md.
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+RUN="$(mktemp "${TMPDIR:-/tmp}/start_ddsp.XXXXXX")"
+
+# The copy deletes itself and keeps using this directory as ROOT.
+EDITS=(-e 's|^ROOT=.*|rm -f -- "${BASH_SOURCE[0]}"; ROOT="$UWB_ROOT"|'
+    -e 's|/dance\.scd"\.load;|/dance_ddsp.scd".load;|')
+# With a desktop session, also open the small stem toggle window.
+if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" && "${UWB_DDSP_WINDOW:-1}" != 0 ]]; then
+    EDITS+=(-e 's|^~danceGUI = false;$|~danceGUI = false; ~danceDDSPWindow = true;|'
+        -e 's|QT_QPA_PLATFORM=offscreen ||')
+else
+    EDITS+=(-e 's|^~danceGUI = false;$|~danceGUI = false; ~danceDDSPWindow = false;|')
+fi
+sed "${EDITS[@]}" "$ROOT/start" > "$RUN"
+if ! grep -q 'UWB_ROOT' "$RUN" || ! grep -q '/dance_ddsp\.scd"\.load;' "$RUN"; then
+    rm -f -- "$RUN"
+    echo "start_ddsp: ./start has changed; update the substitutions in start_ddsp" >&2
+    exit 1
+fi
+
+# One thread per model; a small PipeWire period so nn.ar's worker can keep up.
+export UWB_ROOT="$ROOT" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PIPEWIRE_LATENCY="${PIPEWIRE_LATENCY:-256/48000}"
+exec bash "$RUN" "$@"
