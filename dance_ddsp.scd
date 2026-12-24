@@ -28,7 +28,7 @@ wantWindow = ~danceDDSPWindow ? ~danceGUI;
 modelDir = "UWB_DDSP_MODELS".getenv;
 if(modelDir.isNil or: { modelDir.isEmpty }) { modelDir = dir +/+ "dance-models" };
 modelDir = modelDir.standardizePath.absolutePath;
-bufferSize = ("UWB_DDSP_BUFFER".getenv ? "512").asInteger;
+bufferSize = ("UWB_DDSP_BUFFER".getenv ? "1024").asInteger;
 selected = ~danceDDSPStart ?? {
     var env = "UWB_DDSP_START".getenv;
     if(env.isNil or: { env.isEmpty }, { \all }, { env.split($,).collect(_.asSymbol) })

@@ -23,7 +23,6 @@ if ! grep -q 'UWB_ROOT' "$RUN" || ! grep -q '/dance_ddsp\.scd"\.load;' "$RUN"; t
     exit 1
 fi
 
-# One thread per model; a small PipeWire period so nn.ar's worker can keep up.
+# One thread per model.
 export UWB_ROOT="$ROOT" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-export PIPEWIRE_LATENCY="${PIPEWIRE_LATENCY:-256/48000}"
 exec bash "$RUN" "$@"

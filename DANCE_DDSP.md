@@ -58,7 +58,7 @@ model, which restarts from a clean state) or 0.3 s (to the original).
 
 ## What differs from the original
 
-- **Latency.** nn.ar adds about 20 ms at its default buffer of 512, plus 1.3 ms
+- **Latency.** nn.ar adds about 41 ms at its default buffer of 1024, plus 1.3 ms
   input hold and 0 to 10 ms until the next model frame. When some stems are
   original and others model, they are offset by this much.
 - **Brightness and Space** sliders do nothing on model stems; the models have no
@@ -77,13 +77,12 @@ recordings never contain model sound.
 
 ## Audio period and CPU
 
-The JACK or PipeWire period must not be larger than the nn.ar buffer. At a period
-of 1024 with the buffer of 512, about half of the model audio drops out.
-`start_ddsp` requests `PIPEWIRE_LATENCY=256/48000`. If the period cannot be
-lowered (for example in the IDE), set `UWB_DDSP_BUFFER=1024` or `2048` before
-starting SuperCollider; this adds latency. `start_ddsp` also limits libtorch to
-one thread per model (`OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`); set the same
-variables before starting the IDE.
+The JACK or PipeWire period must not be larger than the nn.ar buffer (default
+1024), or parts of the model audio drop out. For less latency, set
+`UWB_DDSP_BUFFER=512` (about 20 ms) before starting, and use a period of 512 or
+less. `start_ddsp` limits libtorch to one thread per model
+(`OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`); set the same variables before
+starting the IDE.
 
 ## Not yet checked
 
