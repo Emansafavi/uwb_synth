@@ -1,11 +1,18 @@
 // Everything that names nn.ar classes. dance_ddsp.scd loads this file only when
 // nn.ar is installed, so that the rest still compiles without it.
 (
-var hold;
+var hold, report;
 
 // Control rate to audio rate without interpolation: a ramp would feed the model
 // values that were never measured. All model inputs must be audio rate.
 hold = { |x| Latch.ar(K2A.ar(x), Impulse.ar(ControlRate.ir)) };
+
+// Tells the language that the model makes sound, until it sets `heard`. The first
+// 50 ms are ignored: UGens with memory can start from leftover buffer contents.
+report = { |x|
+    SendReply.ar((x > 0) * (Sweep.ar(DC.ar(0), 1) > 0.05) * (1 - \heard.kr(0)),
+        '/danceDDSP/ready');
+};
 
 (
     // Call inside a Routine. Returns false, after a warning, if the file is unusable.
@@ -38,6 +45,7 @@ hold = { |x| Latch.ar(K2A.ar(x), Impulse.ar(ControlRate.ir)) };
                     [hold.(proximity * alive), hold.(alive), hold.(t_gong)],
                     bufferSize, warmup: 8, attributes: [\reset, reset]);
                 sig = Sanitize.ar(sig.asArray[0]).clip2(1);
+                report.(sig.abs);
                 XOut.ar(out, Slew.kr(mix, 20, 20), [sig, sig]);
             })
         } {
@@ -46,7 +54,9 @@ hold = { |x| Latch.ar(K2A.ar(x), Impulse.ar(ControlRate.ir)) };
                 var alive = Sweep.kr(t_seen, 1) < 1;  // no tag packet for 1 s: all zero
                 var sig = NN(key, \forward).ar(controls.collect { |c| hold.(c * alive) },
                     bufferSize, warmup: 8, attributes: [\reset, reset]);
-                XOut.ar(out, Slew.kr(mix, 20, 20), Sanitize.ar(sig).clip2(1));
+                sig = Sanitize.ar(sig).clip2(1);
+                report.(Mix(sig.asArray.abs));
+                XOut.ar(out, Slew.kr(mix, 20, 20), sig);
             })
         }
     }

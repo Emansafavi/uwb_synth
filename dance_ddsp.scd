@@ -8,7 +8,7 @@
 var dir = thisProcess.nowExecutingPath.dirname;
 var server = Server.default;
 var names = [\voice0, \voice1, \shared];
-var run, previous, modelDir, bufferSize, selected, wantWindow, tagIDs, capturing;
+var oldRun, oldHandle, run, previous, modelDir, bufferSize, selected, wantWindow, tagIDs, capturing;
 var queryTree, tracker, idle;
 
 if(~dancePreparing == true) { Error("Patch setup is already in progress").throw };
@@ -20,6 +20,9 @@ if(~danceGUI.isNil) { ~danceGUI = true };
 if(~danceSplit.isNil) { ~danceSplit = false };
 if(~danceTagIDs.isNil) { ~danceTagIDs = [0, 1] };
 
+// Restored if dance.scd refuses to load: the patch that is playing stays switchable.
+oldRun = ~danceDDSPRun;
+oldHandle = ~danceDDSP;
 ~danceDDSPRun = (~danceDDSPRun ? 0) + 1;
 run = ~danceDDSPRun;
 tagIDs = ~danceTagIDs.copy;
@@ -38,6 +41,11 @@ if(selected.includes(\all)) { selected = names };
 selected.do { |name|
     if((names ++ [\none]).includes(name).not) { ("DDSP: unknown stem " ++ name).warn };
 };
+
+// One thread per model. An IDE start does not inherit shell variables on every
+// system. A server that is already running keeps the values it was booted with.
+"OMP_NUM_THREADS".setenv("1");
+"MKL_NUM_THREADS".setenv("1");
 
 idle = { |why| { ("DDSP: " ++ why).postln; nil } };
 ~danceDDSP = idle.("still loading, try again in a moment");
@@ -101,12 +109,19 @@ tracker = {
 };
 
 previous = ~danceStop;
-(dir +/+ "dance.scd").load;
+try {
+    (dir +/+ "dance.scd").load;
+} { |error|
+    ~danceDDSPRun = oldRun;
+    ~danceDDSP = oldHandle;
+    error.throw;
+};
 
 Routine({
     var waited = 0, synths, zones, pairs, mixers, sourceGroup, lib, nodes, stems = ();
     var keys, live, lastTag, lastPair = 0, stash, update, valid, status, apply, cleanup;
     var window, buttons = (), alive = true, fresh, zero, resets = 0, attached = false;
+    var stale, gone, waiting, heard, deadline;
 
     // A newer evaluation or a stopped patch ends this setup.
     var current = { (run == ~danceDDSPRun) and: { alive } };
@@ -114,12 +129,30 @@ Routine({
         ("DDSP: " ++ why ++ ". All stems stay original.").warn;
         ~danceDDSP = idle.(why ++ "; stems are original");
     };
+    // The same while loading, when a stop or a newer evaluation ends this setup.
+    gone = { if(run == ~danceDDSPRun) { ~danceDDSP = idle.("not running") } };
+    stale = { current.().not or: { ~danceStop !== previous } };
+
+    keys = [\Tag, \Motion, \Pair].collect { |k| "danceDDSP%_%".format(k, run).asSymbol };
+    cleanup = {
+        if(alive) {
+            alive = false;
+            keys.do { |key| OSCdef.all[key] !? { |responder| responder.free } };
+            heard !? { heard.free };
+            CmdPeriod.remove(cleanup);
+            gone.();
+            {
+                if(window.notNil and: { window.isClosed.not }) { window.close };
+            }.defer;
+        };
+    };
+    CmdPeriod.add(cleanup);  // Cmd-Period also ends a setup that is still loading
 
     block { |quit|
         while { (~dancePreparing == true) and: { waited < 60 } } { 0.1.wait; waited = waited + 0.1 };
         if(run != ~danceDDSPRun) { quit.value };
         if((~dancePreparing == true) or: { ~danceStop.isNil } or: { ~danceStop === previous }) {
-            keep.("dance.scd did not start");
+            keep.("dance.scd did not start, or was stopped");
             quit.value;
         };
         previous = ~danceStop;
@@ -177,20 +210,73 @@ Routine({
             } { ("DDSP: no " ++ path).postln };
         };
         server.sync;
-        if(current.().not or: { ~danceStop !== previous }) { quit.value };
+        if(stale.()) { gone.(); quit.value };
         if(names.every { |name| stems[name].synthName.isNil }) {
             keep.("no model in " ++ modelDir);
             quit.value;
         };
 
         // Models sit at the tail of the source group: after the gongs and the pair
-        // synth, before the mixer. They start silent (mix 0) and warm up once.
+        // synth, before the mixer. They start silent (mix 0).
         names.do { |name|
             var stem = stems[name];
             if(stem.synthName.notNil) {
                 stem.model = Synth.tail(sourceGroup, stem.synthName, [\out, stem.out]);
             };
         };
+
+        // No stem is swapped before its model has made sound. nn.ar loads in the
+        // background and outputs zeros until then, or for ever if loading fails. So
+        // at mix 0 each model gets a state that must sound, until it reports output.
+        waiting = names.select { |name| stems[name].model.notNil };
+        heard = OSCFunc({ |msg|
+            waiting.do { |name|
+                var stem = stems[name];
+                if(stem.model.notNil and: { stem.model.nodeID == msg[1] }) {
+                    stem.ready = true;
+                    stem.model.set(\heard, 1);
+                };
+            };
+        }, '/danceDDSP/ready', server.addr);
+        deadline = Main.elapsedTime + (~danceDDSPTimeout ? 30);
+        while {
+            stale.().not and: { Main.elapsedTime < deadline }
+                and: { waiting.any { |name| stems[name].ready != true } }
+        } {
+            waiting.do { |name|
+                if(stems[name].ready != true) {
+                    if(name == \shared) {
+                        stems[name].model.set(\proximity, 1, \valid, 1, \t_frame, 1);
+                    } {
+                        stems[name].model.set(\ctl, [1, 0, 0, 0, 1, 0.5, 0.5, 0.4], \t_seen, 1);
+                    };
+                };
+            };
+            0.05.wait;
+        };
+        heard.free;
+        if(stale.()) { gone.(); quit.value };
+        waiting.do { |name|
+            var stem = stems[name];
+            if(stem.ready == true) {
+                if(name == \shared) {
+                    stem.model.set(\proximity, 0, \valid, 0);
+                } {
+                    stem.model.set(\ctl, 0.dup(8), \t_seen, 1);
+                };
+            } {
+                "DDSP: the % model made no sound; % stays original.".format(name, name).warn;
+                stem.model.free;
+                stem.model = nil;
+                stem.why = "model did not start";
+            };
+        };
+        if(names.every { |name| stems[name].model.isNil }) {
+            keep.("no model started");
+            quit.value;
+        };
+        0.3.wait;  // let the zero state reach the output before anything is paused
+        if(stale.()) { gone.(); quit.value };
 
         // Control state, filtered exactly as dance.scd filters the same messages.
         live = [false, false];
@@ -203,20 +289,6 @@ Routine({
         zero = { |slot|
             stems[names[slot]].model !? { |node| node.set(\ctl, 0.dup(8), \t_seen, 1) };
         };
-        keys = [\Tag, \Motion, \Pair].collect { |k| "danceDDSP%_%".format(k, run).asSymbol };
-
-        cleanup = {
-            if(alive) {
-                alive = false;
-                keys.do { |key| OSCdef(key).free };
-                CmdPeriod.remove(cleanup);
-                if(run == ~danceDDSPRun) { ~danceDDSP = idle.("not running") };
-                {
-                    if(window.notNil and: { window.isClosed.not }) { window.close };
-                }.defer;
-            };
-        };
-
         OSCdef(keys[0], { |msg, time, addr|
             var slot;
             if((addr.ip == "127.0.0.1") and: { msg.size == 9 }) {
@@ -246,6 +318,7 @@ Routine({
                         node.set(\ctl, stash[slot] ++ [1, msg[2].clip(0, 1), msg[3].clip(0, 1),
                             msg[4].clip(0, 2.5) / 2.5], \t_seen, 1);
                     };
+                    stash[slot] = nil;  // one commit per tag packet
                 };
             };
         }, '/uwb/motion');
@@ -276,7 +349,6 @@ Routine({
                 node.onFree(cleanup);
             };
         };
-        CmdPeriod.add(cleanup);
 
         status = {
             var line = names.collect { |name|
@@ -321,7 +393,7 @@ Routine({
                 };
                 Routine({
                     // Let fresh audio arrive (model) or old tails decay (original).
-                    if(on) { 0.2.wait } { 0.3.wait };
+                    if(on) { 0.2.max(3 * bufferSize / 48000).wait } { 0.3.wait };
                     if(current.() and: { gen == stem.gen }) {
                         stem.model.set(\mix, on.binaryValue);
                         0.15.wait;
@@ -333,8 +405,6 @@ Routine({
             };
         };
 
-        1.0.wait;  // first load and warm-up at mix 0, before the first pause
-        if(current.().not) { quit.value };
         names.do { |name|
             var stem = stems[name];
             if(stem.model.notNil) {
@@ -346,8 +416,9 @@ Routine({
             case
             { ~danceCapturePath.notNil } {
                 "DDSP: no swapping while ~danceCapturePath is set.".warn;
+                status.();  // puts a clicked window button back
             }
-            { current.().not } { "DDSP: not running".postln }
+            { current.().not } { "DDSP: not running".postln; status.() }
             { (name != \all) and: { names.includes(name).not } } {
                 "DDSP: use \\all, \\voice0, \\voice1 or \\shared".warn;
             }
@@ -386,6 +457,6 @@ Routine({
             .format(bufferSize).postln;
         status.();
     };
-    if(attached.not) { alive = false };
+    if(attached.not) { alive = false; CmdPeriod.remove(cleanup) };
 }).play(SystemClock);
 )

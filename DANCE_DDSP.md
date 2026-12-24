@@ -7,7 +7,7 @@ and `dance.scd` behave as before.
 ## Set up once
 
 1. Install the [nn.ar](https://github.com/elgiano/nn.ar) SuperCollider extension.
-2. Copy the three model files into `dance-models/` next to `dance_ddsp.scd`
+2. Copy the model files you have into `dance-models/` next to `dance_ddsp.scd`
    (they are not in git), or point `UWB_DDSP_MODELS` at another folder.
 
 | File | Stem | Replaces |
@@ -16,8 +16,10 @@ and `dance.scd` behave as before.
 | `voice1.ts` | `voice1` | the voice of the second tag ID |
 | `shared.ts` | `shared` | the pair bed, bell and gong (contact mode) |
 
-A missing or unusable file, or a missing nn.ar, leaves that stem (or all stems)
-original, with a message in the post window.
+Each file is optional. A missing or unusable file, or a missing nn.ar, leaves that
+stem (or all stems) original, with a message in the post window. Before the first
+switch every model has to make sound once (silently, at start). A model that does
+not within 30 s is removed and its stem stays original ("model did not start").
 
 ## Run
 
@@ -32,6 +34,10 @@ From the SuperCollider IDE, open `dance_ddsp.scd` and evaluate the block.
 The patch always runs in contact mode with gong `D`, which the models were trained
 on; `UWB_CONTACT_DUET` and `UWB_CONTACT_GONG` have no effect here. The server must
 run at 48 kHz.
+
+`dance_ddsp.scd` sets `~danceContact = true` and `~danceGongChoice = "D"` in your
+SuperCollider session. To run the plain `dance.scd` afterwards in the same IDE
+session, reset them first: `~danceContact = nil; ~danceGongChoice = nil;`.
 
 ## Switch sounds
 
@@ -50,7 +56,8 @@ While running:
 The post window then lists which stems are model and which original. A small
 window has one toggle per stem. It follows `~danceGUI` in the IDE (override:
 `~danceDDSPWindow = true/false`). `start_ddsp` opens it when there is a desktop
-session; `UWB_DDSP_WINDOW=0` disables it. Closing it does not stop the sound.
+session; `UWB_DDSP_WINDOW=0` disables it (read by `start_ddsp` only; in the IDE
+use `~danceDDSPWindow = false`). Closing it does not stop the sound.
 Launched headless from the terminal, the choice is fixed at start.
 
 Only the audible version of a stem runs. A switch crossfades after 0.2 s (to the
@@ -63,8 +70,12 @@ model, which restarts from a clean state) or 0.3 s (to the original).
   original and others model, they are offset by this much.
 - **Brightness and Space** sliders do nothing on model stems; the models have no
   such inputs. Master, room, stem level and bell/gong sliders work as before.
-- A gong or reverb tail that is ringing at the moment of a switch does not carry
-  over to the other version.
+- A reverb tail that is ringing at the moment of a switch does not carry over to
+  the other version.
+- Shared stem as model: `dance.scd` still starts its own `danceContactGong` synth
+  for every strike. Only the pair synth is paused, so these gongs are not heard but
+  use CPU. After switching from model to original, the rest of a recent original
+  gong is audible.
 - The models are research results from synthetic training data. The voice models
   have not passed every planned check (some could not be tested), so compare them
   with the originals by ear before using them with participants.
@@ -82,8 +93,17 @@ The JACK or PipeWire period must not be larger than the nn.ar buffer (default
 `UWB_DDSP_BUFFER=512` (about 20 ms) before starting, and use a period of 512 or
 less. `start_ddsp` limits libtorch to one thread per model
 (`OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`); set the same variables before
-starting the IDE.
+starting the IDE (`dance_ddsp.scd` sets them too, which counts if the server is
+not running yet).
+
+Even with a suitable period, nn.ar can deliver a model buffer late on a busy
+computer. There is no message. The model output is then delayed by some blocks of
+64 samples, and from there on differs from an offline render. In tests on a loaded
+computer this happened to the voice models several times, and to the shared model
+only without real-time scheduling. We have not judged how audible it is. Use
+real-time scheduling for JACK or PipeWire.
 
 ## Not yet checked
 
-Real speakers, real UWB sensors, PipeWire output and long sessions.
+Real speakers, real UWB sensors, PipeWire output, macOS and sessions longer than
+about 13 minutes.

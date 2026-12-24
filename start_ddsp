@@ -5,6 +5,7 @@
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 RUN="$(mktemp "${TMPDIR:-/tmp}/start_ddsp.XXXXXX")"
+trap 'rm -f -- "$RUN"' EXIT
 
 # The copy deletes itself and keeps using this directory as ROOT.
 EDITS=(-e 's|^ROOT=.*|rm -f -- "${BASH_SOURCE[0]}"; ROOT="$UWB_ROOT"|'
