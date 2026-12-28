@@ -7,8 +7,8 @@ and `dance.scd` behave as before.
 ## Set up once
 
 1. Install the [nn.ar](https://github.com/elgiano/nn.ar) SuperCollider extension.
-2. Copy the model files you have into `dance-models/` next to `dance_ddsp.scd`
-   (they are not in git), or point `UWB_DDSP_MODELS` at another folder.
+2. `dance-models/shared.ts` is included. Copy any other model files you have into
+   `dance-models/` (git ignores them), or point `UWB_DDSP_MODELS` at another folder.
 
 | File | Stem | Replaces |
 |---|---|---|
