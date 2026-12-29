@@ -68,19 +68,15 @@ queryTree = {
 addDef = { |nnClass|
     SynthDef(\danceSentirePad, { |out = 0, mix = 0, reset = 0, target = 0, valid = 0,
             t_frame = 0, probe = 0, heard = 0, gain = 1|
-        var scaleFreqs = Scale.minorPentatonic.degrees.collect { |degree| 210 * (2 ** (degree / 12)) };
-        // Timing of the training data: gate 64 and root 128 samples after the sensor.
+        // Timing of the training data: gate 64 samples after the sensor.
         var delayed = { |sig, samples|
             DelayN.ar(sig, (samples + 1) / 48000, (samples + 0.5) / 48000)
         };
         var alive = valid * (Sweep.kr(t_frame, 1) < 0.20);
         var sensor = Lag.ar(K2A.ar((target * alive).max(probe)), 0.12);
         var gate = sensor > 0.98;
-        // Sentire's note sequence: a new note at every touch.
-        var freq = Demand.ar(gate, 0, Dseq([Dxrand(scaleFreqs, 3)]
-            ++ [Dstutter(Drand([1, 2, 3], 1), Drand(scaleFreqs, 1))], inf));
-        var root = Select.ar(freq > 1.0, [K2A.ar(scaleFreqs[0]), freq]);
-        var inputs = [delayed.(root, 128), sensor, delayed.(gate, 64)];
+        // One fixed note (210 Hz), not Sentire's sequence of a new note at every touch.
+        var inputs = [DC.ar(210), sensor, delayed.(gate, 64)];
         var sig = nnClass.new(\danceSentire, \forward).ar(inputs,
             bufferSize, warmup: 8, attributes: [\reset, reset]);
         var level;

@@ -124,8 +124,8 @@ replaces the pair bed, bell and gong. The two dancer voices stay original.
 ```
 
 The sound grows as the dancers approach, from 3 m on. A touch starts at 0.70 m and
-ends at 0.80 m. Each touch takes the next note of a random sequence, in which notes
-can repeat. If the distance is lost, even briefly, the touch ends and the sound dies
+ends at 0.80 m. The note stays the same (210 Hz); Sentire itself plays a new note at
+every touch. If the distance is lost, even briefly, the touch ends and the sound dies
 away. If the dancers are at 0.70 m or closer when it returns, a new touch starts.
 If the model cannot run, the original keeps playing and the post window gives the
 reason.
