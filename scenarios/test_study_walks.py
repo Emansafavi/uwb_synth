@@ -9,7 +9,7 @@ from pathlib import Path
 
 from positions import PERIOD_S, Room
 from scenarios.contact_paths import replay
-from scenarios.study_walks import plans, disturbed_plans
+from scenarios.study_walks import plans, disturbed_plans, session
 
 
 class StudyWalks(unittest.TestCase):
@@ -31,6 +31,14 @@ class StudyWalks(unittest.TestCase):
                 {p["expected_gongs"] for p in self.paths if p["split"] == split},
                 {0, 1, 2},
             )
+
+    def test_session_has_no_jumps(self):
+        scenario = session(self.room)
+        self.assertGreater(scenario["duration_seconds"], 30 * 20)
+        for rows in scenario["tags"].values():
+            self.assertEqual(len(rows), round(scenario["duration_seconds"] / PERIOD_S))
+            for p, q in zip(rows, rows[1:] + rows[:1]):  # the last pair is the loop
+                self.assertLess(math.dist((p["x"], p["y"]), (q["x"], q["y"])), 1.5 * PERIOD_S)
 
     def test_motion(self):
         for p in self.paths:

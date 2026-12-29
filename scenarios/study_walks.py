@@ -223,6 +223,50 @@ def plans(room):
             }
 
 
+def _walk(a, b, pause=2.0, speed=1.2):
+    """Ease both people from the end of one take to the start of the next."""
+    distance = max(math.dist(a[:2], b[:2]), math.dist(a[2:], b[2:]))
+    # The easing peaks at 1.5 times the mean speed.
+    count = math.ceil(max(pause, 1.5 * distance / speed) * 20)
+    eased = [(k / count) ** 2 * (3 - 2 * k / count) for k in range(1, count)]
+    return [tuple(x + (y - x) * u for x, y in zip(a, b)) for u in eased]
+
+
+def session(room):
+    """Join all takes into one scenario that can loop without a jump."""
+    def clearance(points):
+        return min(math.dist(p[:2], p[2:]) for p in points)
+
+    waiting = [
+        [(p["x"], p["y"], q["x"], q["y"]) for p, q in zip(*plan["tags"].values(), strict=True)]
+        for plan in plans(room)
+    ]
+    first = waiting.pop(0)
+    points = list(first)
+    while waiting:
+        # Take the next walk, in either role, that is reached without a chance meeting.
+        options = []
+        for i, take in enumerate(waiting):
+            for roles in (take, [p[2:] + p[:2] for p in take]):
+                gap = clearance(_walk(points[-1], roles[0]))
+                if len(waiting) == 1:
+                    gap = min(gap, clearance(_walk(roles[-1], first[0])))
+                options.append((min(gap, 1.0), -i, roles))
+        _, i, take = max(options, key=lambda option: option[:2])
+        waiting.pop(-i)
+        points += _walk(points[-1], take[0]) + take
+    points += _walk(points[-1], first[0])
+    return {
+        "scenario_name": "study_walks_session",
+        "timebase": "seconds",
+        "duration_seconds": len(points) / 20,
+        "tags": {
+            f"tag_{tag}": [{"t": k / 20, "x": p[j], "y": p[j + 1]} for k, p in enumerate(points)]
+            for tag, j in zip(room.tags, (0, 2), strict=True)
+        },
+    }
+
+
 def disturbed_plans(room):
     """Use the approved range bursts and simulate unsynchronised anchor updates."""
     from positions import ANCHORS

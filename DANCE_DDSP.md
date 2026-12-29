@@ -112,7 +112,9 @@ replaces the pair bed, bell and gong. The two dancer voices stay original.
    or set `~danceSentireModel = "/path/forestPad.ts";` (or `UWB_SENTIRE_MODEL`).
 2. Open `dance_sentire.scd` in the IDE and evaluate the block (`start_ddsp` does
    not run this file).
-3. Start the positions in a terminal: `python3 positions.py --demo`. For the real
+3. Start the positions in a terminal: `python3 positions.py --demo`, or
+   `python3 positions.py --walks` for about 12 minutes of simulated walks with
+   meetings, which then repeat without a jump. For the real
    sensors, start the receiver and the anchor senders first (`start` shows how),
    then run `python3 positions.py`.
 

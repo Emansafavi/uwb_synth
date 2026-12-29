@@ -485,11 +485,13 @@ def main():
     parser.add_argument("--demo", action="store_true", help="Generate two moving points.")
     parser.add_argument("--capture-dir", type=Path, help="Record tick evidence and OSC datagrams.")
     parser.add_argument("--scenario", type=Path, help="Replay ordered JSON tag trajectories.")
+    parser.add_argument("--walks", action="store_true",
+                        help="Loop the simulated walks of scenarios/study_walks.py without jumps.")
     parser.add_argument("--ticks", type=int, help="Stop after this many controller ticks.")
     args = parser.parse_args()
     room = Room(json.loads(args.room.read_text()))
-    if args.demo and args.scenario:
-        parser.error("--demo and --scenario are mutually exclusive")
+    if sum(map(bool, (args.demo, args.scenario, args.walks))) > 1:
+        parser.error("--demo, --scenario and --walks are mutually exclusive")
     if args.ticks is not None and args.ticks <= 0:
         parser.error("--ticks must be positive")
     scenario = None
@@ -498,6 +500,10 @@ def main():
         validate_scenario(room, scenario)
         if args.ticks is None:
             args.ticks = round(scenario["duration_seconds"] / PERIOD_S)
+    elif args.walks:
+        from scenarios.study_walks import session
+        scenario = session(room)
+        validate_scenario(room, scenario)
     controller = Controller(room)
     destination = ("127.0.0.1", args.osc_port)
     report_at = 0.0
@@ -514,7 +520,8 @@ def main():
             started = time.monotonic()
             receiver_error = None
             if scenario is not None:
-                ranges = scenario_ranges(room, scenario, index, args.ticks)
+                total = round(scenario["duration_seconds"] / PERIOD_S) if args.walks else args.ticks
+                ranges = scenario_ranges(room, scenario, index % total if args.walks else index, total)
             elif args.demo:
                 ranges = demo_ranges(room, index)
             else:
