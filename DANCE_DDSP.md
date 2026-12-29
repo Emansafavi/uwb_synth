@@ -133,8 +133,10 @@ file is not tested with real sensors or on macOS.
 
 ## Live plot of the control signals
 
-Open `dance_plot.scd` in the IDE and evaluate the block, before or after
-`dance_sentire.scd` or `dance_ddsp.scd`. The window shows the last 20 s of the OSC
+`dance_sentire.scd` and `dance_ddsp.scd` open this window when they start. If you
+closed it, evaluate `dance_plot.scd` or the patch again. It does not open with
+`~danceGUI = false`; for `dance_ddsp.scd`, `~danceDDSPWindow` decides if it is set.
+The window shows the last 20 s of the OSC
 streams and, below them, the three inputs that forestPad or the `shared` model
 really receives. The inputs of `voice0` and `voice1` are not shown. While a model
 is switched off, its panels empty. The window changes no sound and stays open after

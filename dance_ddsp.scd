@@ -117,6 +117,13 @@ try {
     error.throw;
 };
 
+// The live plot opens with the patch; one that is already open stays.
+if(wantWindow) {
+    {
+        if(~dancePlotWindow.isNil or: { ~dancePlotWindow.isClosed }) { (dir +/+ "dance_plot.scd").load };
+    }.defer;
+};
+
 Routine({
     var waited = 0, synths, zones, pairs, mixers, sourceGroup, lib, nodes, stems = ();
     var keys, live, lastTag, lastPair = 0, stash, update, valid, status, apply, cleanup;
@@ -438,7 +445,7 @@ Routine({
         if(wantWindow) {
             {
                 if(current.()) {
-                    window = Window("UWB DDSP sounds", Rect(710, 160, 260, 116));
+                    window = Window("UWB DDSP sounds", Rect(160, 610, 260, 116));
                     window.view.decorator = FlowLayout(window.view.bounds, Point(10, 10), Point(6, 6));
                     names.do { |name|
                         var button = Button(window, 240@28);
