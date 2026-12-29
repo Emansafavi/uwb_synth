@@ -122,7 +122,7 @@ try {
 
 Routine({
     var waited = 0, nnClass = \NN.asClass, synths, pairs, mixers, loaded = false;
-    var orig, model, on = false, gen = 0, resets = 0, alive = true, attached = false;
+    var orig, model, on = false, audible = false, gen = 0, resets = 0, alive = true, attached = false;
     var keys, heard, ready = false, deadline, valid, status, apply;
     var live = [false, false], lastTag = [0.0, 0.0], lastPair = 0, touching = false, lost;
 
@@ -161,7 +161,10 @@ Routine({
         };
         if(nnClass.isNil) { keep.("nn.ar is not installed"); quit.value };
         if(File.exists(modelPath).not) { keep.("no model file " ++ modelPath); quit.value };
-        while { server.sampleRate.isNil and: { waited < 70 } } { 0.1.wait; waited = waited + 0.1 };
+        while { stale.().not and: { server.sampleRate.isNil } and: { waited < 70 } } {
+            0.1.wait; waited = waited + 0.1;
+        };
+        if(stale.()) { gone.(); quit.value };
         if(server.sampleRate.isNil or: { server.sampleRate.round != 48000 }) {
             keep.("the model needs a 48 kHz server (now %); restart the server".format(server.sampleRate));
             quit.value;
@@ -172,6 +175,7 @@ Routine({
         };
 
         server.sync;
+        if(stale.()) { gone.(); quit.value };
         synths = queryTree.();
         if(stale.()) { gone.(); quit.value };
         mixers = synths.select { |x| x.def == \danceMixer };
@@ -187,11 +191,12 @@ Routine({
             nnClass.load(\danceSentire, modelPath, server: server);
             method = nnClass.new(\danceSentire, \forward);
             loaded = (method.numInputs == 3) and: { method.numOutputs == 1 }
-                and: { nnClass.new(\danceSentire).attrIdx(\reset).notNil };
+                and: { nnClass.new(\danceSentire).attrIdx(\reset).notNil }
+                and: { nnClass.new(\danceSentire).info.sampleRate == 48000 };
         } { |error| error.errorString.postln };
         if(stale.()) { gone.(); quit.value };
         if(loaded.not) {
-            keep.("% is not a model with 3 inputs, 1 output and a reset".format(modelPath));
+            keep.("% is not a 48 kHz model with 3 inputs, 1 output and a reset".format(modelPath));
             quit.value;
         };
         addDef.(nnClass);
@@ -257,20 +262,23 @@ Routine({
 
         // Only the audible version keeps running; nothing is freed.
         apply = { |wanted|
-            var mine;
+            var mine, restart;
             if(wanted != on) {
                 on = wanted;
                 gen = gen + 1;
                 mine = gen;
                 // A paused synth cannot time out: drop a distance that went stale.
                 if((Main.elapsedTime - lastPair) >= 0.20) { (if(on) { model } { orig }).set(\valid, 0) };
-                if(on) {
+                // Back to the model before its fade-out began: it is still playing, keep it.
+                restart = on and: { audible.not };
+                if(restart) {
                     model.set(\mix, 0);
                     model.run(true);
-                } { orig.run(true) };
+                };
+                if(on.not) { orig.run(true) };
                 Routine({
                     // Let fresh audio arrive (model) or old tails decay (original).
-                    if(wanted) {
+                    if(restart) {
                         // Reset only once the sensor has left its value from before the pause.
                         0.2.wait;
                         if(current.() and: { mine == gen }) {
@@ -278,8 +286,10 @@ Routine({
                             model.set(\reset, resets);
                         };
                         (3 * bufferSize / 48000).wait;
-                    } { 0.3.wait };
+                    };
+                    if(wanted.not) { 0.3.wait };
                     if(current.() and: { mine == gen }) {
+                        audible = on;
                         model.set(\mix, on.binaryValue);
                         0.15.wait;
                         if(current.() and: { mine == gen }) {
