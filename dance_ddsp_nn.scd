@@ -44,6 +44,10 @@ report = { |x|
                 var sig = NN(key, \forward).ar(
                     [hold.(proximity * alive), hold.(alive), hold.(t_gong)],
                     bufferSize, warmup: 8, attributes: [\reset, reset]);
+                // For dance_plot.scd, once the start-up probe is over. A gong lasts one
+                // block, so it is held long enough to be seen.
+                SendReply.kr(Impulse.kr(20) * \heard.kr(0), '/dancePlot/shared',
+                    [proximity * alive, alive, Trig1.kr(t_gong, 0.06)]);
                 sig = Sanitize.ar(sig.asArray[0]).clip2(1);
                 report.(sig.abs);
                 XOut.ar(out, Slew.kr(mix, 20, 20), [sig, sig]);
