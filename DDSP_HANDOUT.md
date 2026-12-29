@@ -71,10 +71,11 @@ it**.
 All tests ran on a dummy audio device (no sound card), on a computer that was
 busy with other work (load about 30 to 63 on 24 cores). Unless a row says
 otherwise, we measured with all three models loaded and with the original
-`shared.ts`. The copy on this branch gives bit-identical output (checked offline).
+`shared.ts`. These results are from the earlier model (SHA-256 starts `11256256`),
+not from the retrained test version now on this branch (see `DANCE_DDSP.md`).
 "Real-time" means JACK with real-time scheduling.
 
-| Test | Result for the contact model on this branch |
+| Test | Result for the earlier contact model |
 |---|---|
 | Live output against the same model run offline, real-time JACK, periods 128, 256, 1024 (12 recordings each) | Same to within rounding, no late blocks |
 | The same without real-time scheduling | Late blocks in one of 32 recordings analysed (period 1024). Four more at period 128 were lost |

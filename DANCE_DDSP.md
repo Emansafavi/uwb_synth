@@ -16,6 +16,11 @@ and `dance.scd` behave as before.
 | `voice1.ts` | `voice1` | the voice of the second tag ID |
 | `shared.ts` | `shared` | the pair bed, bell and gong (contact mode) |
 
+`shared.ts` is a test version, retrained on 2026-12-29 (SHA-256 starts `899825d5`).
+It fixes the bass notes: the earlier model (`11256256`) often played 82 Hz louder
+than 69 Hz, which sounded like a change of pitch. Known fault: the lowest gong tone
+(35 Hz) is 14 to 27 dB weaker than in the original in two recordings.
+
 Each file is optional. A missing or unusable file, or a missing nn.ar, leaves that
 stem (or all stems) original, with a message in the post window. Before the first
 switch every model has to make sound once (silently, at start). A model that does
