@@ -103,6 +103,32 @@ computer this happened to the voice models several times, and to the shared mode
 only without real-time scheduling. We have not judged how audible it is. Use
 real-time scheduling for JACK or PipeWire.
 
+## Sentire's forestPad as the contact sound
+
+`dance_sentire.scd` runs the same installation, but Sentire's forestPad model
+replaces the pair bed, bell and gong. The two dancer voices stay original.
+
+1. The model is not in this repository. Copy `forestPad.ts` into `dance-models/`,
+   or set `~danceSentireModel = "/path/forestPad.ts";` (or `UWB_SENTIRE_MODEL`).
+2. Open `dance_sentire.scd` in the IDE and evaluate the block (`start_ddsp` does
+   not run this file).
+3. Start the positions in a terminal: `python3 positions.py --demo`, or without
+   `--demo` for the real sensors.
+
+```supercollider
+~danceSentire.(false);  // the original contact sound
+~danceSentire.(true);   // forestPad (the start state)
+```
+
+The sound grows as the dancers approach, from 3 m on. A touch starts at 0.70 m and
+ends at 0.80 m, and each touch plays a new note. Without a valid distance the model
+input is zero. A short sensor dropout therefore ends a touch, and a return at
+0.70 m or closer plays a new note. If the model cannot run, the original keeps
+playing and the post window gives the reason.
+
+Run either this file or `dance_ddsp.scd`; evaluating one replaces the other. This
+file is not tested with real sensors or on macOS.
+
 ## Not yet checked
 
 Real speakers, real UWB sensors, PipeWire output, macOS and sessions longer than
