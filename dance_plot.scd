@@ -1,7 +1,7 @@
 // Live plot of the control signals: the OSC streams from positions.py and the
 // inputs that the contact model really receives. See DANCE_DDSP.md.
-// Open this file in the IDE and evaluate the block, before or after
-// dance_sentire.scd or dance_ddsp.scd. It only listens and changes no sound.
+// dance_sentire.scd and dance_ddsp.scd open it. To reopen it, evaluate the block.
+// It only listens and changes no sound.
 // Optional, before evaluating: ~dancePlotSeconds = 30;  // visible time, default 20
 (
 var span = ~dancePlotSeconds ? 20;
@@ -120,7 +120,9 @@ responders = [
     fromModel.(\shared)
 ];
 
-window = Window("UWB Dance: control signals", Rect(120, 80, 900, 760));
+// To the right of the other two windows, so that it does not cover them.
+window = Window("UWB Dance: control signals",
+    Rect(710, 80, (Window.availableBounds.width - 720).clip(480, 900), 760));
 ~dancePlotWindow = window;
 view = UserView(window, window.view.bounds).resize_(5).background_(Color.gray(0.96));
 view.drawFunc = { |v|

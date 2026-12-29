@@ -122,6 +122,13 @@ try {
     error.throw;
 };
 
+// The live plot opens with the patch; one that is already open stays.
+if(~danceGUI) {
+    {
+        if(~dancePlotWindow.isNil or: { ~dancePlotWindow.isClosed }) { (dir +/+ "dance_plot.scd").load };
+    }.defer;
+};
+
 Routine({
     var waited = 0, nnClass = \NN.asClass, synths, pairs, mixers, loaded = false;
     var orig, model, on = false, audible = false, gen = 0, resets = 0, alive = true, attached = false;
