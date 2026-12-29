@@ -80,10 +80,12 @@ addDef = { |nnClass|
         var freq = Demand.ar(gate, 0, Dseq([Dxrand(scaleFreqs, 3)]
             ++ [Dstutter(Drand([1, 2, 3], 1), Drand(scaleFreqs, 1))], inf));
         var root = Select.ar(freq > 1.0, [K2A.ar(scaleFreqs[0]), freq]);
-        var sig = nnClass.new(\danceSentire, \forward).ar(
-            [delayed.(root, 128), sensor, delayed.(gate, 64)],
+        var inputs = [delayed.(root, 128), sensor, delayed.(gate, 64)];
+        var sig = nnClass.new(\danceSentire, \forward).ar(inputs,
             bufferSize, warmup: 8, attributes: [\reset, reset]);
         var level;
+        // For dance_plot.scd, once the start-up probe is over.
+        SendReply.kr(Impulse.kr(20) * heard, '/dancePlot/sentire', A2K.kr(inputs));
         sig = Sanitize.ar(sig.asArray[0]);
         // Ready report. The first 50 ms may hold leftover buffer contents.
         level = Amplitude.kr(sig * (Sweep.ar(DC.ar(0), 1) > 0.05));
