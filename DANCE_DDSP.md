@@ -44,6 +44,11 @@ run at 48 kHz.
 SuperCollider session. To run the plain `dance.scd` afterwards in the same IDE
 session, reset them first: `~danceContact = nil; ~danceGongChoice = nil;`.
 
+**The two dancer voices start silent**, so you hear only the contact sound. They are
+separate sounds that change note as people move. To hear them, raise "Tag 0 level"
+and "Tag 1 level" in the "UWB Dance" window (`dance.scd` starts them at 0.72). Without
+that window they stay silent. Recordings with `~danceCapturePath` are not affected.
+
 ## Switch sounds
 
 **At start, every stem that has a model plays the model.** To start differently,

@@ -167,6 +167,25 @@ Routine({
             keep.("~danceCapturePath is set, so recordings contain only original sounds");
             quit.value;
         };
+        server.sync;
+        synths = queryTree.();
+        zones = synths.select { |x| x.def == \danceZoneVoice };
+        pairs = synths.select { |x| x.def == \danceContactPair };
+        mixers = synths.select { |x| x.def == \danceMixer };
+        // Start with the contact sound only: the two dancer voices change note as
+        // people move. The "Tag % level" sliders of dance.scd bring them back.
+        mixers.do { |x| server.sendMsg("/n_set", x.id, \level0, 0, \level1, 0) };
+        {
+            ~danceWindow !? { |main|
+                main.view.children.do { |row|
+                    var parts = row.children;
+                    if(parts.any { |v| v.isKindOf(StaticText)
+                        and: { tagIDs.any { |id| v.string == "Tag % level".format(id) } } }) {
+                        parts.detect { |v| v.isKindOf(NumberBox) }.valueAction_(0);
+                    };
+                };
+            };
+        }.defer;
         if(\NN.asClass.isNil) {
             keep.("nn.ar is not installed");
             quit.value;
@@ -181,11 +200,6 @@ Routine({
             quit.value;
         };
 
-        server.sync;
-        synths = queryTree.();
-        zones = synths.select { |x| x.def == \danceZoneVoice };
-        pairs = synths.select { |x| x.def == \danceContactPair };
-        mixers = synths.select { |x| x.def == \danceMixer };
         if((zones.size != 2) or: { pairs.size != 1 } or: { mixers.size != 1 }) {
             keep.("expected 2 voices, 1 pair and 1 mixer synth, found %, %, %"
                 .format(zones.size, pairs.size, mixers.size));
