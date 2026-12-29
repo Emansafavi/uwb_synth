@@ -139,8 +139,14 @@ closed it, evaluate `dance_plot.scd` or the patch again. It does not open with
 The window shows the last 20 s of the OSC
 streams and, below them, the three inputs that forestPad or the `shared` model
 really receives. The inputs of `voice0` and `voice1` are not shown. While a model
-is switched off, its panels empty. The window changes no sound and stays open after
+is switched off, its panels empty. The plot changes no sound and stays open after
 Cmd-Period. For a longer view, set `~dancePlotSeconds = 40;` before evaluating.
+
+The sliders at the top of the window replace `positions.py` for tests. Stop
+`positions.py`, then switch on "Send slider values". They set the distance, and the
+position and speed of each tag. "Signal" simulates a lost tag. The values are
+independent: moving a tag does not change the distance. `/uwb/strike` and
+`/uwb/sync` are not sent.
 
 ## Not yet checked
 
